@@ -3,7 +3,7 @@ import { ArrowUp, Copy, ExternalLink, Pencil, Plug, Plus, RefreshCw, Trash2, X }
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { LlmTestResultBox } from '../components/LlmForm'
 import { Select, type SelectOption } from '../components/Select'
-import { Button, ErrorLine, Field, Input, LinkButton, Modal, PageHeader, Segmented, Spinner, Textarea } from '../components/ui'
+import { Button, Checkbox, ErrorLine, Field, Input, LinkButton, Modal, PageHeader, Segmented, Spinner, Textarea } from '../components/ui'
 import type { LlmApi, LlmTestResult, ModelRoute, ProviderInput, ProviderSetting, RouteStrategy, RouteTarget, Settings, SettingsPatch } from '../lib/api'
 import { api } from '../lib/api'
 import { formatTime } from '../lib/format'
@@ -508,7 +508,7 @@ function ProviderEditor({ draft, isNew, onSubmit, onClose }: { draft: ProviderDr
             <div className="max-h-64 overflow-y-auto rounded-lg border border-line">
               {visible.map((r) => (
                 <label key={r.id} className="flex cursor-pointer items-center gap-3 border-b border-line px-3 py-2 last:border-0 hover:bg-raised/60">
-                  <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggle(r.id)} className="size-3.5 shrink-0 accent-accent" />
+                  <Checkbox checked={selected.includes(r.id)} onChange={() => toggle(r.id)} />
                   <span className="min-w-0 flex-1 text-sm break-all">{r.id}</span>
                   {r.owned_by && <span className="max-w-[40%] shrink-0 truncate text-xs text-faint">{r.owned_by}</span>}
                 </label>

@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { CalendarRange, Files, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Button, ErrorLine, Field, Input, Modal, Segmented, Spinner, StatusBadge } from '../components/ui'
+import { Button, Checkbox, ErrorLine, Field, Input, Modal, Segmented, Spinner, StatusBadge } from '../components/ui'
 import type { ChatContext, ContextMinute, MinuteRecord, Scope } from '../lib/api'
 import { api } from '../lib/api'
 import { MAX_CONTEXT_MINUTES, rangeLabel, rangePresets } from '../lib/chat'
@@ -264,7 +264,7 @@ function MinutePicker({
                 disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-raised/60',
               )}
             >
-              <input type="checkbox" checked={checked} disabled={disabled} onChange={() => toggle(r)} className="mt-1 size-3.5 shrink-0 accent-accent" />
+              <Checkbox checked={checked} disabled={disabled} onChange={() => toggle(r)} className="mt-0.5" />
               <span className="min-w-0 flex-1">
                 <span className={cx('block truncate text-sm', !r.title && 'text-faint')}>{r.title || r.minute_token}</span>
                 <span className="block truncate text-xs text-faint tabular-nums">

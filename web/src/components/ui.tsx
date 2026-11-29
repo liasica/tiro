@@ -1,4 +1,4 @@
-import { Loader2, X } from 'lucide-react'
+import { Check, Loader2, X } from 'lucide-react'
 import { useEffect, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import type { RecordStatus } from '../lib/api'
@@ -159,6 +159,24 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
         )}
       />
     </button>
+  )
+}
+
+// 复选框：透明的原生输入框叠在方框上，放进 label 里点整行即可切换，键盘与读屏照常可用
+export function Checkbox({ checked, onChange, disabled, className }: { checked: boolean; onChange: () => void; disabled?: boolean; className?: string }) {
+  return (
+    <span className={cx('relative inline-grid size-4 shrink-0', className)}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} className="peer absolute inset-0 m-0 cursor-[inherit] opacity-0" />
+      <span
+        aria-hidden
+        className={cx(
+          'grid size-4 place-items-center rounded-[5px] border transition-[background-color,border-color,box-shadow] duration-150 peer-focus-visible:shadow-[0_0_0_3px_var(--accent-soft)]',
+          checked ? 'border-accent bg-accent text-on-accent' : 'border-line-strong bg-surface peer-hover:border-accent/60 peer-focus-visible:border-accent',
+        )}
+      >
+        <Check strokeWidth={3} className={cx('size-3', !checked && 'invisible')} />
+      </span>
+    </span>
   )
 }
 
