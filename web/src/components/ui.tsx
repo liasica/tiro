@@ -1,4 +1,4 @@
-import { Check, Loader2, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Loader2, X } from 'lucide-react'
 import { useEffect, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import type { RecordStatus } from '../lib/api'
@@ -49,6 +49,74 @@ export function LinkButton({
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cx(inputClass, 'h-9', className)} {...rest} />
+}
+
+// 非负整数输入框：只接受数字，右侧增减按钮与上下方向键按 step 调整，并限制在 min 与 max 之间
+export function NumberInput({
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  id,
+  className,
+  ...aria
+}: {
+  value: string
+  onChange: (value: string) => void
+  min?: number
+  max?: number
+  step?: number
+  id?: string
+  className?: string
+  'aria-label'?: string
+}) {
+  const current = value.trim() === '' ? NaN : Number(value)
+  const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? 0, n))
+  const nudge = (direction: 1 | -1) => onChange(String(clamp(Number.isFinite(current) ? current + direction * step : (min ?? 0))))
+  const stepperClass = 'grid flex-1 place-items-center text-faint transition-colors hover:bg-raised hover:text-text disabled:pointer-events-none disabled:opacity-40'
+
+  return (
+    <div
+      className={cx(
+        'flex h-9 overflow-hidden rounded-lg border border-line-strong bg-surface transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-soft)]',
+        className,
+      )}
+    >
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+          e.preventDefault()
+          nudge(e.key === 'ArrowUp' ? 1 : -1)
+        }}
+        className="min-w-0 flex-1 bg-transparent px-3 text-sm text-text tabular-nums outline-none placeholder:text-faint"
+        {...aria}
+      />
+      <div className="flex w-6 shrink-0 flex-col border-l border-line-strong">
+        {/* 点按钮时焦点留在输入框里 */}
+        <button type="button" tabIndex={-1} aria-label="增加" onMouseDown={(e) => e.preventDefault()} onClick={() => nudge(1)} disabled={max !== undefined && current >= max} className={stepperClass}>
+          <ChevronUp className="size-3" />
+        </button>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="减少"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => nudge(-1)}
+          disabled={current <= (min ?? 0)}
+          className={cx(stepperClass, 'border-t border-line-strong')}
+        >
+          <ChevronDown className="size-3" />
+        </button>
+      </div>
+    </div>
+  )
 }
 
 export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {

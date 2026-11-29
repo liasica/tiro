@@ -3,7 +3,7 @@ import { ArrowUp, Copy, ExternalLink, Pencil, Plug, Plus, RefreshCw, Trash2, X }
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { LlmTestResultBox } from '../components/LlmForm'
 import { Select, type SelectOption } from '../components/Select'
-import { Button, Checkbox, ErrorLine, Field, Input, LinkButton, Modal, PageHeader, Segmented, Spinner, Textarea } from '../components/ui'
+import { Button, Checkbox, ErrorLine, Field, Input, LinkButton, Modal, NumberInput, PageHeader, Segmented, Spinner, Textarea } from '../components/ui'
 import type { LlmApi, LlmTestResult, ModelRoute, ProviderInput, ProviderSetting, RouteStrategy, RouteTarget, Settings, SettingsPatch } from '../lib/api'
 import { api } from '../lib/api'
 import { formatTime } from '../lib/format'
@@ -122,10 +122,10 @@ function RuntimeForm({ settings, onSaved }: { settings: Settings; onSaved: (s: S
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="检查间隔" htmlFor="rt-interval" hint="单位：秒">
-          <Input id="rt-interval" type="number" min={1} step={1} value={interval} onChange={(e) => setPollInterval(e.target.value)} />
+          <NumberInput id="rt-interval" min={30} max={86400} step={30} value={interval} onChange={setPollInterval} />
         </Field>
         <Field label="逐字稿最短字数" htmlFor="rt-min" hint="少于该字数的妙记跳过">
-          <Input id="rt-min" type="number" min={0} step={1} value={minChars} onChange={(e) => setMinChars(e.target.value)} />
+          <NumberInput id="rt-min" min={0} max={100000} step={50} value={minChars} onChange={setMinChars} />
         </Field>
       </div>
       <Field label="云空间文件夹" htmlFor="rt-folder" hint="纪要文档创建在每位成员云空间的该文件夹下">
@@ -635,15 +635,7 @@ function RouteFields({ route, providers, onChange }: { route: ModelRoute; provid
                 {multi && route.strategy === 'balance' && (
                   <label className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-faint">
                     权重
-                    <Input
-                      type="number"
-                      min={1}
-                      max={100}
-                      step={1}
-                      value={t.weight || ''}
-                      onChange={(e) => update(i, { ...t, weight: Number(e.target.value) })}
-                      className="w-16"
-                    />
+                    <NumberInput min={1} max={100} value={t.weight ? String(t.weight) : ''} onChange={(v) => update(i, { ...t, weight: Number(v) })} className="w-20" />
                   </label>
                 )}
                 {multi && route.strategy === 'failover' && (

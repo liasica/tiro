@@ -196,17 +196,6 @@ button {
   }
 }
 
-/* 数字输入框不显示浏览器自带的增减箭头 */
-input[type='number'] {
-  appearance: textfield;
-}
-
-input[type='number']::-webkit-inner-spin-button,
-input[type='number']::-webkit-outer-spin-button {
-  appearance: none;
-  margin: 0;
-}
-
 /* 纪要 Markdown 预览 */
 .md {
   font-size: 14px;
