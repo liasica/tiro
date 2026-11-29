@@ -1,5 +1,5 @@
 import { Check, ChevronDown, ChevronUp, Loader2, X } from 'lucide-react'
-import { useEffect, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import type { RecordStatus } from '../lib/api'
 import { buttonClass, cx, inputClass, statusMeta, type ButtonVariant } from '../lib/ui'
@@ -185,8 +185,33 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void
   className?: string
 }) {
+  const track = useRef<HTMLDivElement>(null)
+  const [pill, setPill] = useState<{ left: number; width: number } | null>(null)
+  const selected = options.findIndex((o) => o.value === value)
+
+  // 选中项的底色是一块随选择滑动的色块，按选中按钮的位置摆放；字体加载或容器尺寸变化时重新量
+  useLayoutEffect(() => {
+    const el = track.current
+    if (!el) return
+    const measure = () => {
+      const button = el.querySelectorAll<HTMLButtonElement>('[role=tab]')[selected]
+      setPill(button ? { left: button.offsetLeft, width: button.offsetWidth } : null)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [selected, options.length])
+
   return (
-    <div className={cx('inline-flex h-9 rounded-lg border border-line bg-surface p-0.5', className)} role="tablist">
+    <div ref={track} className={cx('relative inline-flex h-9 rounded-lg border border-line-strong bg-surface p-0.5', className)} role="tablist">
+      {pill && (
+        <span
+          aria-hidden
+          style={{ left: pill.left, width: pill.width }}
+          className="absolute inset-y-0.5 rounded-md bg-accent-soft shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_30%,transparent)] transition-[left,width] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none"
+        />
+      )}
       {options.map((o) => (
         <button
           key={o.value}
@@ -195,8 +220,8 @@ export function Segmented<T extends string>({
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
           className={cx(
-            'h-full rounded-md px-3 text-sm whitespace-nowrap transition-colors duration-150',
-            value === o.value ? 'bg-raised text-text shadow-[inset_0_0_0_1px_var(--line-strong)]' : 'text-muted hover:text-text',
+            'relative h-full rounded-md px-3 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
+            value === o.value ? 'text-accent' : 'text-muted hover:text-text',
           )}
         >
           {o.label}
