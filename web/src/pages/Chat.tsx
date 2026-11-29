@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, CircleStop, PanelLeft, Square, SquarePen, Trash2, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { Select } from '../components/Select'
 import { Button, Drawer, ErrorLine, Modal, Spinner } from '../components/ui'
 import type { ChatContext, ChatDetail, ChatEvent, ChatMessage, ChatModelOption, ChatStep, ChatSummary, ContextMinute } from '../lib/api'
 import { ApiError, api } from '../lib/api'
@@ -601,19 +602,9 @@ function Composer({
       />
       <div className="flex items-center justify-end gap-2 px-2.5 pt-1 pb-2.5">
         {options.length > 0 && (
-          <select
-            value={modelId}
-            onChange={(e) => onModel(e.target.value)}
-            aria-label="模型"
-            title="模型"
-            className="h-7 max-w-[55%] min-w-0 truncate rounded-md border border-line-strong bg-surface px-2 text-[13px] text-muted outline-none transition-[border-color,box-shadow] duration-150 hover:text-text focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]"
-          >
-            {options.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+          <div className="max-w-[55%] min-w-0">
+            <Select size="sm" align="end" value={modelId} options={options.map((m) => ({ value: m.id, label: m.name }))} onChange={onModel} aria-label="模型" title="模型" />
+          </div>
         )}
         {running ? (
           <Button size="sm" onClick={onStop} aria-label="停止" title="停止">

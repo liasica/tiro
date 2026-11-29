@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, Copy, ExternalLink, Pencil, Plug, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { LlmTestResultBox } from '../components/LlmForm'
+import { Select, type SelectOption } from '../components/Select'
 import { Button, ErrorLine, Field, Input, LinkButton, Modal, PageHeader, Segmented, Spinner, Textarea } from '../components/ui'
 import type { LlmApi, LlmTestResult, ModelRoute, ProviderInput, ProviderSetting, RouteStrategy, RouteTarget, Settings, SettingsPatch } from '../lib/api'
 import { api } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { useToast } from '../lib/toast'
-import { atLeast, cx, inputClass } from '../lib/ui'
+import { atLeast, cx } from '../lib/ui'
 
 // 设置页（仅管理员）：每个分区单独保存
 export function SettingsPage() {
@@ -225,6 +226,11 @@ function hostOf(url: string) {
 const providerLabel = (p: { name: string; base_url: string }) => p.name || hostOf(p.base_url)
 
 const apiLabels: Record<LlmApi, string> = { responses: 'Responses', chat_completions: 'Chat Completions' }
+
+const apiOptions: SelectOption<LlmApi>[] = [
+  { value: 'responses', label: apiLabels.responses },
+  { value: 'chat_completions', label: apiLabels.chat_completions },
+]
 
 // OpenAI 官方接口默认用 Responses，其余默认用 Chat Completions，与后端一致
 const defaultApi = (url: string): LlmApi => (hostOf(trimUrl(url)) === 'api.openai.com' ? 'responses' : 'chat_completions')
@@ -460,18 +466,15 @@ function ProviderEditor({ draft, isNew, onSubmit, onClose }: { draft: ProviderDr
           />
         </Field>
         <Field label="接口格式" htmlFor="cp-api" hint="OpenAI 官方接口选 Responses">
-          <select
+          <Select
             id="cp-api"
             value={apiFormat}
-            onChange={(e) => {
-              setApiFormat(e.target.value as LlmApi)
+            options={apiOptions}
+            onChange={(v) => {
+              setApiFormat(v)
               setApiTouched(true)
             }}
-            className={cx(inputClass, 'h-9 pr-8')}
-          >
-            <option value="responses">{apiLabels.responses}</option>
-            <option value="chat_completions">{apiLabels.chat_completions}</option>
-          </select>
+          />
         </Field>
         <Field
           label="API Key"
@@ -544,21 +547,24 @@ const targetKey = (t: { provider_id: string; model: string }) => `${t.provider_i
 
 interface TargetOption {
   key: string
-  label: string
   provider_id: string
+  provider: string
   model: string
 }
 
 function targetOptions(providers: ProviderSetting[]): TargetOption[] {
-  return providers.flatMap((p) =>
-    p.models.map((m) => ({ key: targetKey({ provider_id: p.id, model: m }), label: `${providerLabel(p)} · ${m}`, provider_id: p.id, model: m })),
-  )
+  return providers.flatMap((p) => p.models.map((m) => ({ key: targetKey({ provider_id: p.id, model: m }), provider_id: p.id, provider: providerLabel(p), model: m })))
 }
 
-// 已保存的模型接口里找不到时只显示模型名
-function targetLabel(providers: ProviderSetting[], t: RouteTarget) {
+// 模型名后面跟灰色的接口名；已保存的模型接口里找不到时标为已不可用
+function TargetLabel({ providers, target: t }: { providers: ProviderSetting[]; target: RouteTarget }) {
   const p = providers.find((x) => x.id === t.provider_id)
-  return p && p.models.includes(t.model) ? `${providerLabel(p)} · ${t.model}` : `${t.model}（已不可用）`
+  return (
+    <>
+      <span className="text-text">{t.model}</span>
+      <span className="ml-1.5 text-faint">{p && p.models.includes(t.model) ? providerLabel(p) : '已不可用'}</span>
+    </>
+  )
 }
 
 const strategyOptions: { value: RouteStrategy; label: string }[] = [
@@ -613,22 +619,19 @@ function RouteFields({ route, providers, onChange }: { route: ModelRoute; provid
             return (
               <li key={key} className="flex items-center gap-2">
                 {multi && route.strategy === 'failover' && <span className="w-4 shrink-0 text-center text-xs text-faint tabular-nums">{i + 1}</span>}
-                <select
+                <Select
                   value={key}
-                  onChange={(e) => {
-                    const o = options.find((x) => x.key === e.target.value)
+                  options={[
+                    ...(options.some((o) => o.key === key) ? [] : [{ value: key, label: t.model, detail: '已不可用' }]),
+                    ...options.map((o) => ({ value: o.key, label: o.model, detail: o.provider, disabled: o.key !== key && used.has(o.key) })),
+                  ]}
+                  onChange={(v) => {
+                    const o = options.find((x) => x.key === v)
                     if (o) update(i, { ...t, provider_id: o.provider_id, model: o.model })
                   }}
                   aria-label="模型"
-                  className={cx(inputClass, 'h-9 min-w-0 flex-1 pr-8')}
-                >
-                  {!options.some((o) => o.key === key) && <option value={key}>{targetLabel(providers, t)}</option>}
-                  {options.map((o) => (
-                    <option key={o.key} value={o.key} disabled={o.key !== key && used.has(o.key)}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  className="flex-1"
+                />
                 {multi && route.strategy === 'balance' && (
                   <label className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-faint">
                     权重
@@ -706,7 +709,9 @@ function SummaryModelForm({ settings, onSaved }: { settings: Settings; onSaved: 
         <div className="space-y-2">
           {tested.map((t) => (
             <div key={targetKey(t)} className="space-y-1">
-              <p className="text-xs break-all text-muted">{targetLabel(settings.providers, t)}</p>
+              <p className="text-xs break-all">
+                <TargetLabel providers={settings.providers} target={t} />
+              </p>
               <LlmTestResultBox result={results[targetKey(t)]} />
             </div>
           ))}
@@ -781,13 +786,7 @@ function ChatModelsForm({ settings, onSaved }: { settings: Settings; onSaved: (s
 
         {models.length > 0 && (
           <Field label="默认模型" htmlFor="chat-default">
-            <select id="chat-default" value={effectiveDefault} onChange={(e) => setDefaultId(e.target.value)} className={cx(inputClass, 'h-9 pr-8')}>
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {routeName(m)}
-                </option>
-              ))}
-            </select>
+            <Select id="chat-default" value={effectiveDefault} options={models.map((m) => ({ value: m.id, label: routeName(m) }))} onChange={setDefaultId} />
           </Field>
         )}
 
@@ -827,9 +826,9 @@ function ChatModelCard({ route, providers, onEdit, onRemove }: { route: ModelRou
       </div>
       <div className="mt-2.5 flex flex-wrap gap-1">
         {route.targets.map((t) => (
-          <span key={targetKey(t)} className="max-w-full rounded-md border border-line bg-raised px-1.5 py-px text-xs break-all text-muted">
-            {targetLabel(providers, t)}
-            {multi && route.strategy === 'balance' && ` · 权重 ${t.weight}`}
+          <span key={targetKey(t)} className="max-w-full rounded-md border border-line bg-raised px-1.5 py-px text-xs break-all">
+            <TargetLabel providers={providers} target={t} />
+            {multi && route.strategy === 'balance' && <span className="ml-1.5 text-faint">权重 {t.weight}</span>}
           </span>
         ))}
       </div>
