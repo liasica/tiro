@@ -66,22 +66,22 @@ type Result struct {
 
 // Generate 调用模型生成纪要，prompt 为空时使用内置提示词
 //
-// 出错时也返回本次调用的用量
-func Generate(ctx context.Context, config llm.Config, prompt string, input Input) (*Result, llm.Usage, error) {
+// 模型调用失败时换用路由里的下一个模型，每次调用的用量与结果都交给 onAttempt
+func Generate(ctx context.Context, route llm.Route, prompt string, input Input, onAttempt func(llm.Usage, error)) (*Result, error) {
 	if strings.TrimSpace(prompt) == "" {
 		prompt = DefaultPrompt()
 	}
 
-	reply, usage, err := llm.Chat(ctx, config, prompt, buildUserMessage(input))
+	reply, usage, err := llm.Complete(ctx, route, prompt, buildUserMessage(input), onAttempt)
 	if err != nil {
-		return nil, usage, err
+		return nil, err
 	}
 
 	result := compose(input, reply)
 
 	result.Markdown += usageSection(usage)
 
-	return result, usage, nil
+	return result, nil
 }
 
 // buildUserMessage 把会议信息、术语表、飞书总结与逐字稿拼成给模型的输入

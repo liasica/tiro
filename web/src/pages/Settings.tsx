@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, ExternalLink, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowUp, Copy, ExternalLink, Pencil, Plug, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { LlmForm } from '../components/LlmForm'
-import { Button, ErrorLine, Field, Input, LinkButton, Modal, PageHeader, Spinner, Textarea } from '../components/ui'
-import type { ChatApi, Settings, SettingsPatch } from '../lib/api'
+import { LlmTestResultBox } from '../components/LlmForm'
+import { Button, ErrorLine, Field, Input, LinkButton, Modal, PageHeader, Segmented, Spinner, Textarea } from '../components/ui'
+import type { LlmApi, LlmTestResult, ModelRoute, ProviderInput, ProviderSetting, RouteStrategy, RouteTarget, Settings, SettingsPatch } from '../lib/api'
 import { api } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { useToast } from '../lib/toast'
@@ -28,10 +28,13 @@ export function SettingsPage() {
       {q.isError && <ErrorLine error={q.error} onRetry={() => q.refetch()} />}
       {q.data && (
         <div className="divide-y divide-line border-y border-line">
-          <Section title="模型接口" desc="生成纪要使用的 OpenAI 格式接口。">
-            <LlmForm initial={q.data.llm} onSaved={saved} />
+          <Section title="模型接口" desc="OpenAI 格式的模型接口，勾选的模型供纪要与对话选用。">
+            <ProvidersForm settings={q.data} onSaved={saved} />
           </Section>
-          <Section title="对话模型" desc="对话可选的模型，按接口添加，未添加时使用纪要的模型接口。">
+          <Section title="纪要模型" desc="生成纪要使用的模型。">
+            <SummaryModelForm settings={q.data} onSaved={saved} />
+          </Section>
+          <Section title="对话模型" desc="对话可选的模型，未添加时使用纪要模型。">
             <ChatModelsForm settings={q.data} onSaved={saved} />
           </Section>
           <Section title="运行参数">
@@ -194,12 +197,12 @@ function PromptForm({ settings, onSaved }: { settings: Settings; onSaved: (s: Se
   )
 }
 
-// 对话模型接口的编辑草稿：整表在本地修改，统一保存
+// 模型接口的编辑草稿：整表在本地修改，统一保存
 interface ProviderDraft {
   id: string
   name: string
   base_url: string
-  api: ChatApi
+  api: LlmApi
   // 新填写的密钥，留空表示不修改
   api_key: string
   api_key_set: boolean
@@ -221,13 +224,13 @@ function hostOf(url: string) {
 
 const providerLabel = (p: { name: string; base_url: string }) => p.name || hostOf(p.base_url)
 
-const apiLabels: Record<ChatApi, string> = { responses: 'Responses', chat_completions: 'Chat Completions' }
+const apiLabels: Record<LlmApi, string> = { responses: 'Responses', chat_completions: 'Chat Completions' }
 
 // OpenAI 官方接口默认用 Responses，其余默认用 Chat Completions，与后端一致
-const defaultApi = (url: string): ChatApi => (hostOf(trimUrl(url)) === 'api.openai.com' ? 'responses' : 'chat_completions')
+const defaultApi = (url: string): LlmApi => (hostOf(trimUrl(url)) === 'api.openai.com' ? 'responses' : 'chat_completions')
 
-function toDrafts(chat: Settings['chat']): ProviderDraft[] {
-  return chat.providers.map((p) => ({
+function toDrafts(providers: ProviderSetting[]): ProviderDraft[] {
+  return providers.map((p) => ({
     id: p.id,
     name: p.name,
     base_url: p.base_url,
@@ -243,8 +246,8 @@ function toDrafts(chat: Settings['chat']): ProviderDraft[] {
 // 地址改了之后已保存的密钥不再沿用
 const keyKept = (d: ProviderDraft) => d.api_key_set && trimUrl(d.base_url) === d.saved_url
 
-// 接口 ID：8 位小写字母与数字；非 HTTPS 页面没有 randomUUID，用 getRandomValues 生成
-function newProviderId(taken: string[]) {
+// 8 位小写字母与数字的 ID；非 HTTPS 页面没有 randomUUID，用 getRandomValues 生成
+function newId(taken: string[]) {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
   for (;;) {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => chars[b % chars.length]).join('')
@@ -252,57 +255,40 @@ function newProviderId(taken: string[]) {
   }
 }
 
-function modelOptions(providers: ProviderDraft[]) {
-  const multi = providers.length > 1
-  return providers.flatMap((p) => p.models.map((m) => ({ value: `${p.id}:${m}`, label: multi ? `${providerLabel(p)} · ${m}` : m })))
+function toProviderPatch(providers: ProviderDraft[]): ProviderInput[] {
+  return providers.map((p) => ({
+    id: p.id,
+    name: p.name,
+    base_url: p.base_url,
+    api: p.api,
+    ...(p.api_key ? { api_key: p.api_key } : {}),
+    models: p.models,
+  }))
 }
 
-// 默认模型不在勾选范围内时按后端规则取第一个接口的第一个模型
-function effectiveDefault(providers: ProviderDraft[], id: string) {
-  const options = modelOptions(providers)
-  return options.some((o) => o.value === id) ? id : (options[0]?.value ?? '')
-}
-
-function toPatch(providers: ProviderDraft[], defaultId: string): NonNullable<SettingsPatch['chat']> {
-  return {
-    providers: providers.map((p) => ({
-      id: p.id,
-      name: p.name,
-      base_url: p.base_url,
-      api: p.api,
-      ...(p.api_key ? { api_key: p.api_key } : {}),
-      models: p.models,
-    })),
-    default_id: effectiveDefault(providers, defaultId),
-  }
-}
-
-function ChatModelsForm({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
+function ProvidersForm({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
   const qc = useQueryClient()
-  const [providers, setProviders] = useState(() => toDrafts(settings.chat))
-  const [defaultId, setDefaultId] = useState(settings.chat.default_id)
+  const [providers, setProviders] = useState(() => toDrafts(settings.providers))
   const [editing, setEditing] = useState<{ draft: ProviderDraft; isNew: boolean } | null>(null)
 
-  const patch = toPatch(providers, defaultId)
-  const dirty = JSON.stringify(patch) !== JSON.stringify(toPatch(toDrafts(settings.chat), settings.chat.default_id))
-  const options = modelOptions(providers)
+  const patch = toProviderPatch(providers)
+  const dirty = JSON.stringify(patch) !== JSON.stringify(toProviderPatch(toDrafts(settings.providers)))
 
   const save = useMutation({
-    mutationFn: () => atLeast(api.updateSettings({ chat: patch })),
+    mutationFn: () => atLeast(api.updateSettings({ providers: patch })),
     onSuccess: (s) => {
-      setProviders(toDrafts(s.chat))
-      setDefaultId(s.chat.default_id)
+      setProviders(toDrafts(s.providers))
       qc.invalidateQueries({ queryKey: ['chat-models'] })
       onSaved(s)
     },
   })
 
   const add = () => {
-    const baseUrl = settings.llm.base_url || 'https://api.openai.com/v1'
+    const baseUrl = 'https://api.openai.com/v1'
     setEditing({
       isNew: true,
       draft: {
-        id: newProviderId(providers.map((p) => p.id)),
+        id: newId(providers.map((p) => p.id)),
         name: '',
         base_url: baseUrl,
         api: defaultApi(baseUrl),
@@ -323,9 +309,7 @@ function ChatModelsForm({ settings, onSaved }: { settings: Settings; onSaved: (s
   return (
     <>
       <div className="space-y-4">
-        {providers.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-line-strong px-3.5 py-3 text-[13px] text-muted">未添加时使用纪要的模型接口</p>
-        ) : (
+        {providers.length > 0 && (
           <ul className="space-y-2">
             {providers.map((p) => (
               <ProviderCard
@@ -342,18 +326,6 @@ function ChatModelsForm({ settings, onSaved }: { settings: Settings; onSaved: (s
           <Plus className="size-4" />
           添加接口
         </Button>
-
-        {options.length > 0 && (
-          <Field label="默认模型" htmlFor="chat-default">
-            <select id="chat-default" value={patch.default_id} onChange={(e) => setDefaultId(e.target.value)} className={cx(inputClass, 'h-9 pr-8')}>
-              {options.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
 
         {save.isError && <p className="text-[13px] text-err">{save.error.message}</p>}
         <div className="pt-1">
@@ -407,7 +379,7 @@ function ProviderCard({ draft: d, onEdit, onRemove }: { draft: ProviderDraft; on
 function ProviderEditor({ draft, isNew, onSubmit, onClose }: { draft: ProviderDraft; isNew: boolean; onSubmit: (d: ProviderDraft) => void; onClose: () => void }) {
   const [name, setName] = useState(draft.name)
   const [baseUrl, setBaseUrl] = useState(draft.base_url)
-  const [apiFormat, setApiFormat] = useState<ChatApi>(draft.api)
+  const [apiFormat, setApiFormat] = useState<LlmApi>(draft.api)
   // 新接口没有手动选过格式时，格式跟着地址变
   const [apiTouched, setApiTouched] = useState(!isNew)
   const [apiKey, setApiKey] = useState(draft.api_key)
@@ -492,7 +464,7 @@ function ProviderEditor({ draft, isNew, onSubmit, onClose }: { draft: ProviderDr
             id="cp-api"
             value={apiFormat}
             onChange={(e) => {
-              setApiFormat(e.target.value as ChatApi)
+              setApiFormat(e.target.value as LlmApi)
               setApiTouched(true)
             }}
             className={cx(inputClass, 'h-9 pr-8')}
@@ -562,6 +534,358 @@ function ProviderEditor({ draft, isNew, onSubmit, onClose }: { draft: ProviderDr
               添加
             </Button>
           </div>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+const targetKey = (t: { provider_id: string; model: string }) => `${t.provider_id}:${t.model}`
+
+interface TargetOption {
+  key: string
+  label: string
+  provider_id: string
+  model: string
+}
+
+function targetOptions(providers: ProviderSetting[]): TargetOption[] {
+  return providers.flatMap((p) =>
+    p.models.map((m) => ({ key: targetKey({ provider_id: p.id, model: m }), label: `${providerLabel(p)} · ${m}`, provider_id: p.id, model: m })),
+  )
+}
+
+// 已保存的模型接口里找不到时只显示模型名
+function targetLabel(providers: ProviderSetting[], t: RouteTarget) {
+  const p = providers.find((x) => x.id === t.provider_id)
+  return p && p.models.includes(t.model) ? `${providerLabel(p)} · ${t.model}` : `${t.model}（已不可用）`
+}
+
+const strategyOptions: { value: RouteStrategy; label: string }[] = [
+  { value: 'balance', label: '均衡' },
+  { value: 'failover', label: '主备' },
+]
+
+const strategyLabels: Record<RouteStrategy, string> = { balance: '均衡', failover: '主备' }
+
+const strategyHints: Record<RouteStrategy, string> = {
+  balance: '按权重随机分配请求，调用失败时换用其余模型',
+  failover: '按顺序使用，前一个调用失败时换用下一个',
+}
+
+const normalizeRoute = (r: ModelRoute): ModelRoute => ({ ...r, strategy: r.strategy || 'balance' })
+
+const routeName = (r: ModelRoute) => r.name || r.targets[0]?.model || '未命名'
+
+const routeValid = (r: ModelRoute) => r.targets.length > 0 && r.targets.every((t) => Number.isInteger(t.weight) && t.weight >= 1 && t.weight <= 100)
+
+// 模型的组成与分配方式：纪要模型与对话模型共用
+function RouteFields({ route, providers, onChange }: { route: ModelRoute; providers: ProviderSetting[]; onChange: (r: ModelRoute) => void }) {
+  const options = targetOptions(providers)
+  const used = new Set(route.targets.map(targetKey))
+  const multi = route.targets.length > 1
+  const setTargets = (targets: RouteTarget[]) => onChange({ ...route, targets })
+  const update = (i: number, t: RouteTarget) => setTargets(route.targets.map((x, j) => (j === i ? t : x)))
+  const next = options.find((o) => !used.has(o.key))
+
+  const moveUp = (i: number) => {
+    const list = [...route.targets]
+    ;[list[i - 1], list[i]] = [list[i], list[i - 1]]
+    setTargets(list)
+  }
+
+  if (options.length === 0 && route.targets.length === 0) {
+    return <p className="rounded-lg border border-dashed border-line-strong px-3.5 py-3 text-[13px] text-muted">先在「模型接口」中添加接口并勾选模型</p>
+  }
+
+  return (
+    <div className="space-y-3">
+      {multi && (
+        <div className="space-y-1.5">
+          <Segmented value={route.strategy} options={strategyOptions} onChange={(v) => onChange({ ...route, strategy: v })} />
+          <p className="text-xs text-faint">{strategyHints[route.strategy]}</p>
+        </div>
+      )}
+      {route.targets.length > 0 && (
+        <ul className="space-y-2">
+          {route.targets.map((t, i) => {
+            const key = targetKey(t)
+            return (
+              <li key={key} className="flex items-center gap-2">
+                {multi && route.strategy === 'failover' && <span className="w-4 shrink-0 text-center text-xs text-faint tabular-nums">{i + 1}</span>}
+                <select
+                  value={key}
+                  onChange={(e) => {
+                    const o = options.find((x) => x.key === e.target.value)
+                    if (o) update(i, { ...t, provider_id: o.provider_id, model: o.model })
+                  }}
+                  aria-label="模型"
+                  className={cx(inputClass, 'h-9 min-w-0 flex-1 pr-8')}
+                >
+                  {!options.some((o) => o.key === key) && <option value={key}>{targetLabel(providers, t)}</option>}
+                  {options.map((o) => (
+                    <option key={o.key} value={o.key} disabled={o.key !== key && used.has(o.key)}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                {multi && route.strategy === 'balance' && (
+                  <label className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-faint">
+                    权重
+                    <Input
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={1}
+                      value={t.weight || ''}
+                      onChange={(e) => update(i, { ...t, weight: Number(e.target.value) })}
+                      className="w-16"
+                    />
+                  </label>
+                )}
+                {multi && route.strategy === 'failover' && (
+                  <Button size="sm" variant="ghost" onClick={() => moveUp(i)} disabled={i === 0} aria-label="上移" title="上移">
+                    <ArrowUp className="size-3.5" />
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setTargets(route.targets.filter((_, j) => j !== i))}
+                  aria-label="移除"
+                  title="移除"
+                  className="hover:text-err"
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <Button onClick={() => next && setTargets([...route.targets, { provider_id: next.provider_id, model: next.model, weight: 1 }])} disabled={!next}>
+        <Plus className="size-4" />
+        添加模型
+      </Button>
+    </div>
+  )
+}
+
+function SummaryModelForm({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
+  const initial = normalizeRoute(settings.summary_model)
+  const [route, setRoute] = useState(initial)
+  const [results, setResults] = useState<Record<string, LlmTestResult>>({})
+  const save = useSave(onSaved)
+  const dirty = JSON.stringify(route) !== JSON.stringify(initial)
+
+  const test = useMutation({
+    mutationFn: () =>
+      Promise.all(
+        route.targets.map(async (t) => {
+          const result: LlmTestResult = await api
+            .testLlm({ provider_id: t.provider_id, model: t.model })
+            .catch((e: Error) => ({ ok: false as const, error: e.message }))
+          return [targetKey(t), result] as const
+        }),
+      ),
+    onMutate: () => setResults({}),
+    onSuccess: (list) => setResults(Object.fromEntries(list)),
+  })
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (routeValid(route) && dirty) save.mutate({ summary_model: route })
+  }
+
+  const tested = route.targets.filter((t) => results[targetKey(t)])
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-4">
+      <RouteFields route={route} providers={settings.providers} onChange={setRoute} />
+      {tested.length > 0 && (
+        <div className="space-y-2">
+          {tested.map((t) => (
+            <div key={targetKey(t)} className="space-y-1">
+              <p className="text-xs break-all text-muted">{targetLabel(settings.providers, t)}</p>
+              <LlmTestResultBox result={results[targetKey(t)]} />
+            </div>
+          ))}
+        </div>
+      )}
+      <SaveRow
+        pending={save.isPending}
+        disabled={!routeValid(route) || !dirty}
+        error={save.error}
+        extra={
+          <Button onClick={() => test.mutate()} loading={test.isPending} disabled={route.targets.length === 0}>
+            {!test.isPending && <Plug className="size-4" />}
+            测试连接
+          </Button>
+        }
+      />
+    </form>
+  )
+}
+
+function ChatModelsForm({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
+  const qc = useQueryClient()
+  const [models, setModels] = useState(() => settings.chat.models.map(normalizeRoute))
+  const [defaultId, setDefaultId] = useState(settings.chat.default_id)
+  const [editing, setEditing] = useState<{ route: ModelRoute; isNew: boolean } | null>(null)
+
+  // 默认模型不在列表里时按后端规则取第一个
+  const effectiveDefault = models.some((m) => m.id === defaultId) ? defaultId : (models[0]?.id ?? '')
+  const patch = { models, default_id: effectiveDefault }
+  const dirty = JSON.stringify(patch) !== JSON.stringify({ models: settings.chat.models.map(normalizeRoute), default_id: settings.chat.default_id })
+
+  const save = useMutation({
+    mutationFn: () => atLeast(api.updateSettings({ chat: patch })),
+    onSuccess: (s) => {
+      setModels(s.chat.models.map(normalizeRoute))
+      setDefaultId(s.chat.default_id)
+      qc.invalidateQueries({ queryKey: ['chat-models'] })
+      onSaved(s)
+    },
+  })
+
+  const add = () => setEditing({ isNew: true, route: { id: newId(models.map((m) => m.id)), name: '', strategy: 'balance', targets: [] } })
+
+  const commit = (r: ModelRoute) => {
+    setModels((list) => (list.some((m) => m.id === r.id) ? list.map((m) => (m.id === r.id ? r : m)) : [...list, r]))
+    setEditing(null)
+  }
+
+  return (
+    <>
+      <div className="space-y-4">
+        {models.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-line-strong px-3.5 py-3 text-[13px] text-muted">未添加时使用纪要模型</p>
+        ) : (
+          <ul className="space-y-2">
+            {models.map((m) => (
+              <ChatModelCard
+                key={m.id}
+                route={m}
+                providers={settings.providers}
+                onEdit={() => setEditing({ route: m, isNew: false })}
+                onRemove={() => setModels((list) => list.filter((x) => x.id !== m.id))}
+              />
+            ))}
+          </ul>
+        )}
+
+        <Button onClick={add}>
+          <Plus className="size-4" />
+          添加模型
+        </Button>
+
+        {models.length > 0 && (
+          <Field label="默认模型" htmlFor="chat-default">
+            <select id="chat-default" value={effectiveDefault} onChange={(e) => setDefaultId(e.target.value)} className={cx(inputClass, 'h-9 pr-8')}>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {routeName(m)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+
+        {save.isError && <p className="text-[13px] text-err">{save.error.message}</p>}
+        <div className="pt-1">
+          <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty}>
+            保存
+          </Button>
+        </div>
+      </div>
+      {editing && (
+        <ChatModelEditor route={editing.route} isNew={editing.isNew} providers={settings.providers} onSubmit={commit} onClose={() => setEditing(null)} />
+      )}
+    </>
+  )
+}
+
+function ChatModelCard({ route, providers, onEdit, onRemove }: { route: ModelRoute; providers: ProviderSetting[]; onEdit: () => void; onRemove: () => void }) {
+  const multi = route.targets.length > 1
+  return (
+    <li className="rounded-lg border border-line bg-surface px-3.5 py-3">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium break-all">{routeName(route)}</div>
+          {multi && <div className="mt-0.5 text-xs text-faint">{strategyLabels[route.strategy]}</div>}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button size="sm" variant="ghost" onClick={onEdit} aria-label="编辑" title="编辑">
+            <Pencil className="size-3.5" />
+            <span className="hidden sm:inline">编辑</span>
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onRemove} aria-label="删除" title="删除" className="hover:text-err">
+            <Trash2 className="size-3.5" />
+            <span className="hidden sm:inline">删除</span>
+          </Button>
+        </div>
+      </div>
+      <div className="mt-2.5 flex flex-wrap gap-1">
+        {route.targets.map((t) => (
+          <span key={targetKey(t)} className="max-w-full rounded-md border border-line bg-raised px-1.5 py-px text-xs break-all text-muted">
+            {targetLabel(providers, t)}
+            {multi && route.strategy === 'balance' && ` · 权重 ${t.weight}`}
+          </span>
+        ))}
+      </div>
+    </li>
+  )
+}
+
+function ChatModelEditor({
+  route,
+  isNew,
+  providers,
+  onSubmit,
+  onClose,
+}: {
+  route: ModelRoute
+  isNew: boolean
+  providers: ProviderSetting[]
+  onSubmit: (r: ModelRoute) => void
+  onClose: () => void
+}) {
+  const [draft, setDraft] = useState(route)
+  const valid = routeValid(draft)
+  const submit = () => {
+    if (valid) onSubmit({ ...draft, name: draft.name.trim() })
+  }
+
+  return (
+    <Modal
+      title={isNew ? '添加对话模型' : '编辑对话模型'}
+      size="lg"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            取消
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={!valid}>
+            确定
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="名称（可选）" htmlFor="cm-name" hint="提问时选择模型显示的名称">
+          <Input
+            id="cm-name"
+            value={draft.name}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            placeholder={draft.targets[0]?.model || '模型名称'}
+            maxLength={30}
+            autoComplete="off"
+          />
+        </Field>
+        <div className="space-y-1.5">
+          <span className="text-[13px] font-medium text-muted">模型</span>
+          <RouteFields route={draft} providers={providers} onChange={setDraft} />
         </div>
       </div>
     </Modal>

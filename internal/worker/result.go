@@ -10,7 +10,6 @@ import (
 
 	"github.com/liasica/tiro/internal/chat"
 	"github.com/liasica/tiro/internal/feishu"
-	"github.com/liasica/tiro/internal/llm"
 	"github.com/liasica/tiro/internal/store"
 	"github.com/liasica/tiro/internal/summary"
 )
@@ -273,9 +272,7 @@ func (w *Worker) composeResult(ctx context.Context, job *resultJob) (bool, error
 
 	input.Topics = w.meetingTopics(ctx, job.message.Sources)
 
-	config := llm.Config{BaseURL: model.BaseURL, APIKey: model.APIKey, Model: model.Model, API: model.API}
-
-	doc, _, err := chat.ComposeResult(ctx, config, input)
+	doc, _, err := chat.ComposeResult(ctx, model.Route, input)
 	if err != nil {
 		return false, fmt.Errorf("整理文档失败: %w", err)
 	}

@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
+
+	"github.com/liasica/tiro/internal/llm"
 )
 
 // 运行参数的默认值与下限
@@ -16,17 +19,11 @@ const (
 	DefaultMinTranscriptChars = 200
 )
 
-// SummaryModelID 是未添加对话模型接口时沿用纪要模型的那一项
+// SummaryModelID 是未添加对话模型时沿用纪要模型的那一项
 const SummaryModelID = "summary"
 
-// 对话模型接口的格式，取值与 llm 包一致
-const (
-	APIChatCompletions = "chat_completions"
-	APIResponses       = "responses"
-)
-
-// ChatProvider 是一个对话模型接口，Models 是勾选给对话使用的模型
-type ChatProvider struct {
+// Provider 是一个模型接口，Models 是勾选给纪要与对话选用的模型
+type Provider struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	BaseURL string `json:"base_url"`
@@ -37,8 +34,8 @@ type ChatProvider struct {
 }
 
 // APIFormat 返回接口格式：没有指定时，OpenAI 官方地址用 Responses，其余用 Chat Completions
-func (p ChatProvider) APIFormat() string {
-	if p.API == APIChatCompletions || p.API == APIResponses {
+func (p Provider) APIFormat() string {
+	if p.API == llm.APIChatCompletions || p.API == llm.APIResponses {
 		return p.API
 	}
 
@@ -48,34 +45,73 @@ func (p ChatProvider) APIFormat() string {
 // DefaultAPIFormat 按接口地址推断格式，OpenAI 官方的新模型只在 Responses 里支持推理与工具调用同时使用
 func DefaultAPIFormat(baseURL string) string {
 	if parsed, err := url.Parse(baseURL); err == nil && parsed.Hostname() == "api.openai.com" {
-		return APIResponses
+		return llm.APIResponses
 	}
 
-	return APIChatCompletions
+	return llm.APIChatCompletions
 }
 
-// ChatModel 是对话可选的一个模型，ID 由接口 ID 与模型名组成
+// DisplayName 返回接口展示用的名称，没填名称时用接口地址的主机名
+func (p Provider) DisplayName() string {
+	if p.Name != "" {
+		return p.Name
+	}
+
+	if parsed, err := url.Parse(p.BaseURL); err == nil && parsed.Host != "" {
+		return parsed.Host
+	}
+
+	return p.BaseURL
+}
+
+// LLMConfig 返回用这个接口调用指定模型的连接参数
+func (p Provider) LLMConfig(model string) llm.Config {
+	return llm.Config{BaseURL: p.BaseURL, APIKey: p.APIKey, Model: model, API: p.APIFormat()}
+}
+
+// RouteTarget 是模型里的一项：哪个接口上的哪个模型，以及均衡分配时的权重
+type RouteTarget struct {
+	ProviderID string `json:"provider_id"`
+	Model      string `json:"model"`
+	Weight     int    `json:"weight"`
+}
+
+// Route 是纪要或对话使用的一个模型，由一个或多个接口上的模型组成，调用时按分配方式选用，失败时换下一个
+type Route struct {
+	// ID 与 Name 只有对话模型使用
+	ID       string        `json:"id"`
+	Name     string        `json:"name"`
+	Strategy string        `json:"strategy"`
+	Targets  []RouteTarget `json:"targets"`
+}
+
+// DisplayName 返回模型展示用的名称，没填名称时用第一个模型的名字
+func (r Route) DisplayName() string {
+	if r.Name != "" || len(r.Targets) == 0 {
+		return r.Name
+	}
+
+	return r.Targets[0].Model
+}
+
+// ChatModel 是对话可选的一个模型
 type ChatModel struct {
-	ID      string
-	Name    string
-	BaseURL string
-	APIKey  string
-	Model   string
-	API     string
-}
-
-// ChatModelID 拼出对话模型的 ID，例如「a1b2c3d4:gpt-5」
-func ChatModelID(providerID, model string) string {
-	return providerID + ":" + model
+	ID    string
+	Name  string
+	Route llm.Route
 }
 
 // Config 是从设置表读出的全部运行配置
 type Config struct {
-	AppID              string
-	AppSecret          string
-	LLMBaseURL         string
-	LLMAPIKey          string
-	LLMModel           string
+	AppID     string
+	AppSecret string
+	// Providers 是后台添加的模型接口，纪要与对话从中选用模型
+	Providers []Provider
+	// Summary 是生成纪要使用的模型
+	Summary Route
+	// ChatModels 是对话可选的模型，为空时对话沿用纪要的模型
+	ChatModels         []Route
+	ChatDefaultModel   string
 	PollInterval       time.Duration
 	FolderName         string
 	MinTranscriptChars int
@@ -83,9 +119,6 @@ type Config struct {
 	// Prompt 为空表示使用内置提示词
 	Prompt     string
 	LastSyncAt time.Time
-	// ChatProviders 是后台添加的对话模型接口，为空时对话沿用纪要的模型接口
-	ChatProviders    []ChatProvider
-	ChatDefaultModel string
 }
 
 // Config 读取运行配置，未设置的项取默认值
@@ -94,17 +127,16 @@ func (s *Store) Config(ctx context.Context) (*Config, error) {
 		ctx,
 		KeyFeishuAppID,
 		KeyFeishuAppSecret,
-		KeyLLMBaseURL,
-		KeyLLMAPIKey,
-		KeyLLMModel,
+		KeyProviders,
+		KeySummaryModel,
+		KeyChatModels,
+		KeyChatDefaultModel,
 		KeyPollInterval,
 		KeyFolderName,
 		KeyMinTranscriptChars,
 		KeyGlossary,
 		KeyPrompt,
 		KeyLastSyncAt,
-		KeyChatProviders,
-		KeyChatDefaultModel,
 	)
 	if err != nil {
 		return nil, err
@@ -113,21 +145,18 @@ func (s *Store) Config(ctx context.Context) (*Config, error) {
 	config := &Config{
 		AppID:              values[KeyFeishuAppID],
 		AppSecret:          values[KeyFeishuAppSecret],
-		LLMBaseURL:         values[KeyLLMBaseURL],
-		LLMAPIKey:          values[KeyLLMAPIKey],
-		LLMModel:           values[KeyLLMModel],
+		ChatDefaultModel:   values[KeyChatDefaultModel],
 		PollInterval:       DefaultPollInterval,
 		FolderName:         DefaultFolderName,
 		MinTranscriptChars: DefaultMinTranscriptChars,
 		Glossary:           values[KeyGlossary],
 		Prompt:             values[KeyPrompt],
-		ChatDefaultModel:   values[KeyChatDefaultModel],
 	}
 
-	// 解析不了时当作没有添加对话模型接口
-	if raw := values[KeyChatProviders]; raw != "" {
-		_ = json.Unmarshal([]byte(raw), &config.ChatProviders)
-	}
+	// 解析不了时当作没有配置
+	decodeSetting(values[KeyProviders], &config.Providers)
+	decodeSetting(values[KeySummaryModel], &config.Summary)
+	decodeSetting(values[KeyChatModels], &config.ChatModels)
 
 	if seconds, ok := parseNumber(values[KeyPollInterval]); ok && seconds > 0 {
 		config.PollInterval = max(time.Duration(seconds)*time.Second, MinPollInterval)
@@ -148,6 +177,13 @@ func (s *Store) Config(ctx context.Context) (*Config, error) {
 	return config, nil
 }
 
+// decodeSetting 解析 JSON 格式的设置项，为空或解析不了时保持零值
+func decodeSetting(raw string, target any) {
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), target)
+	}
+}
+
 // parseNumber 解析整数，第二个返回值表示是否解析成功
 func parseNumber(text string) (int64, bool) {
 	number, err := strconv.ParseInt(text, 10, 64)
@@ -160,58 +196,63 @@ func (c *Config) AppConfigured() bool {
 	return c.AppID != "" && c.AppSecret != ""
 }
 
-// LLMConfigured 判断模型接口是否已配置，密钥允许为空
-func (c *Config) LLMConfigured() bool {
-	return c.LLMBaseURL != "" && c.LLMModel != ""
+// FindProvider 按 ID 找模型接口
+func (c *Config) FindProvider(id string) (Provider, bool) {
+	for _, provider := range c.Providers {
+		if id != "" && provider.ID == id {
+			return provider, true
+		}
+	}
+
+	return Provider{}, false
 }
 
-// ChatModelOptions 返回对话可选的模型，没有添加对话模型接口时沿用纪要的模型
-//
-// 有多个接口时，模型名前面加上接口名称以便区分
+// resolve 把模型换成调用用的路由，接口已删除或模型已取消勾选的项跳过
+func (c *Config) resolve(route Route) llm.Route {
+	resolved := llm.Route{Strategy: route.Strategy}
+
+	for _, target := range route.Targets {
+		provider, ok := c.FindProvider(target.ProviderID)
+		if !ok || !slices.Contains(provider.Models, target.Model) {
+			continue
+		}
+
+		resolved.Targets = append(resolved.Targets, llm.Target{Config: provider.LLMConfig(target.Model), Weight: target.Weight})
+	}
+
+	return resolved
+}
+
+// SummaryModel 返回生成纪要使用的模型
+func (c *Config) SummaryModel() llm.Route {
+	return c.resolve(c.Summary)
+}
+
+// LLMConfigured 判断纪要模型是否已配置
+func (c *Config) LLMConfigured() bool {
+	return c.SummaryModel().Configured()
+}
+
+// ChatModelOptions 返回对话可选的模型，没有添加对话模型时沿用纪要的模型
 func (c *Config) ChatModelOptions() []ChatModel {
-	if len(c.ChatProviders) == 0 {
-		if !c.LLMConfigured() {
+	if len(c.ChatModels) == 0 {
+		summary := c.SummaryModel()
+		if !summary.Configured() {
 			return nil
 		}
 
-		return []ChatModel{{ID: SummaryModelID, Name: c.LLMModel, BaseURL: c.LLMBaseURL, APIKey: c.LLMAPIKey, Model: c.LLMModel}}
+		return []ChatModel{{ID: SummaryModelID, Name: summary.Targets[0].Model, Route: summary}}
 	}
 
-	var options []ChatModel
+	options := make([]ChatModel, 0, len(c.ChatModels))
 
-	for _, provider := range c.ChatProviders {
-		for _, model := range provider.Models {
-			name := model
-
-			if len(c.ChatProviders) > 1 {
-				name = provider.DisplayName() + " · " + model
-			}
-
-			options = append(options, ChatModel{
-				ID:      ChatModelID(provider.ID, model),
-				Name:    name,
-				BaseURL: provider.BaseURL,
-				APIKey:  provider.APIKey,
-				Model:   model,
-				API:     provider.APIFormat(),
-			})
+	for _, route := range c.ChatModels {
+		if resolved := c.resolve(route); resolved.Configured() {
+			options = append(options, ChatModel{ID: route.ID, Name: route.DisplayName(), Route: resolved})
 		}
 	}
 
 	return options
-}
-
-// DisplayName 返回接口展示用的名称，没填名称时用接口地址的主机名
-func (p ChatProvider) DisplayName() string {
-	if p.Name != "" {
-		return p.Name
-	}
-
-	if parsed, err := url.Parse(p.BaseURL); err == nil && parsed.Host != "" {
-		return parsed.Host
-	}
-
-	return p.BaseURL
 }
 
 // ChatModel 按 ID 选出对话模型，找不到时依次退回默认模型与第一个模型，没有可用模型时第二个返回值为 false

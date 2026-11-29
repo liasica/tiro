@@ -79,7 +79,7 @@ type ResultDoc struct {
 // ComposeResult 让模型判断回答的结果类型，并按该类型的版式整理成飞书文档
 //
 // 出错时也返回本次调用的用量
-func ComposeResult(ctx context.Context, model llm.Config, input ResultInput) (*ResultDoc, llm.Usage, error) {
+func ComposeResult(ctx context.Context, model llm.Route, input ResultInput) (*ResultDoc, llm.Usage, error) {
 	session := llm.NewSession(model, strings.TrimSpace(resultPrompt), nil)
 
 	reply, usage, err := session.Send(ctx, []llm.Message{{Role: llm.RoleUser, Content: resultMaterial(input)}}, llm.Turn{}, nil)

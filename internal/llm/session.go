@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -18,8 +19,12 @@ type Turn struct {
 // Session 是一段多轮对话，按接口格式维护上下文，Agent 的工具调用循环用它驱动
 //
 // Chat Completions 每轮都发送完整的消息列表；Responses 首轮发送全部消息，之后用上一轮的响应 ID 接续，只发新增的内容，模型的推理过程由接口保存
+//
+// 首轮按路由的分配方式挑选模型，失败且还没有输出内容时换下一个；首轮成功后固定使用这个模型
 type Session struct {
-	config Config
+	route Route
+	// pinned 是首轮成功后固定使用的模型
+	pinned *Config
 	// instructions 是系统提示词，Responses 每轮都要重新给出
 	instructions string
 	messages     []Message
@@ -28,24 +33,76 @@ type Session struct {
 }
 
 // NewSession 用系统提示词与历史消息开始一段对话，这些内容随第一轮请求发出
-func NewSession(config Config, system string, history []Message) *Session {
+func NewSession(route Route, system string, history []Message) *Session {
 	messages := make([]Message, 0, len(history)+1)
 
 	if system != "" {
 		messages = append(messages, Message{Role: RoleSystem, Content: system})
 	}
 
-	return &Session{config: config, instructions: system, messages: append(messages, history...)}
+	return &Session{route: route, instructions: system, messages: append(messages, history...)}
 }
 
 // Send 追加新的消息（用户提问或工具结果）并请求一轮回复，成功的回复记入上下文
+//
+// 换过模型时，返回的用量包含失败的那几次
 func (s *Session) Send(ctx context.Context, input []Message, turn Turn, onDelta func(string)) (*Message, Usage, error) {
-	if s.config.API != APIResponses {
-		s.messages = append(s.messages, input...)
+	if s.pinned != nil {
+		return s.send(ctx, *s.pinned, input, turn, onDelta)
+	}
 
-		reply, usage, err := Stream(ctx, s.config, Request{Messages: s.messages, Tools: turn.Tools, ToolChoice: turn.ToolChoice}, onDelta)
+	var (
+		reply = &Message{Role: RoleAssistant}
+		total Usage
+		err   = errNoTarget
+	)
+
+	for _, config := range s.route.order() {
+		emitted := false
+
+		var usage Usage
+
+		reply, usage, err = s.send(ctx, config, input, turn, func(delta string) {
+			emitted = true
+
+			if onDelta != nil {
+				onDelta(delta)
+			}
+		})
+
+		total.Add(usage)
+
 		if err == nil {
-			s.messages = append(s.messages, *reply)
+			markSucceeded(config)
+
+			s.pinned = &config
+
+			return reply, total, nil
+		}
+
+		if ctx.Err() != nil {
+			break
+		}
+
+		markFailed(config, err)
+
+		// 已经输出了内容就不再换模型，避免回答重复
+		if emitted {
+			break
+		}
+	}
+
+	return reply, total, err
+}
+
+// send 用指定的模型请求一轮回复，成功时才把这一轮记入上下文
+func (s *Session) send(ctx context.Context, config Config, input []Message, turn Turn, onDelta func(string)) (*Message, Usage, error) {
+	if config.API != APIResponses {
+		messages := append(slices.Clone(s.messages), input...)
+
+		reply, usage, err := Stream(ctx, config, Request{Messages: messages, Tools: turn.Tools, ToolChoice: turn.ToolChoice}, onDelta)
+		if err == nil {
+			s.messages = append(messages, *reply)
 		}
 
 		return reply, usage, err
@@ -60,7 +117,7 @@ func (s *Session) Send(ctx context.Context, input []Message, turn Turn, onDelta 
 
 	startedAt := time.Now()
 
-	reply, usage, responseID, err := streamResponses(ctx, s.config, responsesRequest{
+	reply, usage, responseID, err := streamResponses(ctx, config, responsesRequest{
 		instructions: s.instructions,
 		previous:     s.previous,
 		input:        items,

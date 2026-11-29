@@ -23,17 +23,16 @@ const (
 	KeyFeishuAppID        = "feishu_app_id"
 	KeyFeishuAppSecret    = "feishu_app_secret"
 	KeySessionSecret      = "session_secret"
-	KeyLLMBaseURL         = "llm_base_url"
-	KeyLLMAPIKey          = "llm_api_key"
-	KeyLLMModel           = "llm_model"
+	KeyProviders          = "llm_providers"
+	KeySummaryModel       = "summary_model"
+	KeyChatModels         = "chat_models"
+	KeyChatDefaultModel   = "chat_default_model"
 	KeyPollInterval       = "poll_interval_seconds"
 	KeyFolderName         = "folder_name"
 	KeyMinTranscriptChars = "min_transcript_chars"
 	KeyGlossary           = "glossary"
 	KeyPrompt             = "prompt"
 	KeyLastSyncAt         = "last_sync_at"
-	KeyChatProviders      = "chat_providers"
-	KeyChatDefaultModel   = "chat_default_model"
 )
 
 const schema = `
@@ -173,7 +172,15 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		return nil, fmt.Errorf("升级表结构失败: %w", err)
 	}
 
-	return &Store{db: db}, nil
+	store := &Store{db: db}
+
+	if err = store.mergeModelSettings(ctx); err != nil {
+		_ = db.Close()
+
+		return nil, fmt.Errorf("升级模型设置失败: %w", err)
+	}
+
+	return store, nil
 }
 
 // columnChange 是已有数据库要补上（definition 非空）或去掉（definition 为空）的一列

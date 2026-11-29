@@ -22,7 +22,7 @@ Tiro 把飞书妙记自动整理成会议纪要：发现授权用户名下新生
 ## 约束
 
 - 发现新妙记靠定时搜索，不依赖事件；机器人私聊消息经长连接接收，长连接也是出站连接
-- 纪要生成走 OpenAI 格式的接口，地址、密钥、模型名在后台设置，密钥可以为空
+- 模型走 OpenAI 格式的接口，模型接口在后台单独配置，密钥可以为空；纪要与对话分别从中选用模型
 - 纪要文档以授权人身份创建在其本人云空间的固定文件夹里，默认仅本人可见
 - 妙记与云文档相关接口一律以用户身份调用，每个使用者扫码授权一次；机器人私聊用应用身份
 - 全部配置存在数据目录的 SQLite 里，没有配置文件；启动参数只有监听地址与数据目录
@@ -33,7 +33,7 @@ Tiro 把飞书妙记自动整理成会议纪要：发现授权用户名下新生
 
 ## 初始化与授权
 
-后台首次打开进入三步向导：扫码创建飞书应用、扫码授权、填写模型接口。
+后台首次打开进入三步向导：扫码创建飞书应用、扫码授权、填写模型接口。第三步填写的地址、密钥与模型名保存成一个模型接口，并设为纪要模型。
 
 - 创建应用：`POST https://accounts.feishu.cn/oauth/v1/app/registration`，表单 `action=begin` 发起、`action=poll` 轮询，成功后返回 `client_id` 与 `client_secret`；给用户扫的链接是 `https://open.feishu.cn/page/cli?user_code=…`
 - 用户授权：`POST /oauth/v1/device_authorization` 发起，`POST /oauth/v3/token` 以 `grant_type=urn:ietf:params:oauth:grant-type:device_code` 轮询
@@ -73,11 +73,20 @@ Tiro 把飞书妙记自动整理成会议纪要：发现授权用户名下新生
 - 建文档的请求体是 `format=markdown` 加 `content`，标题用 `<title>` 标签写在正文最前面；响应要么直接给出 `document`，要么给出异步任务，再轮询 `GET /open-apis/docs_ai/v1/async_tasks/{task_id}`
 - Markdown 正文里可以混写飞书文档的 XML 标签，转成对应的原生块：`<callout>` 高亮块、`<grid>` 加 `<column>` 分栏、`<whiteboard>` 画板，语法见 larksuite/cli 仓库的 `skills/lark-doc/references/lark-doc-xml.md`。`- [ ]` 转成勾选框；单独成行的 `<checkbox>` 之间会多出空段落。链接后面的普通空格会被吞掉，要用不换行空格。半角 `<`、`$`、`*`、`_` 等字符会被当成语法，程序填写的纯文本要转义
 
+## 模型
+
+- 模型接口在后台单独配置：地址、密钥、接口格式，再经 `GET {接口地址}/models` 取模型列表，勾选供纪要与对话选用的模型；接口 ID 由前端生成。密钥留空时沿用这个接口已保存的密钥，地址变了不沿用
+- 接口格式有 Chat Completions 与 Responses 两种，没设置时 `api.openai.com` 用 Responses、其余用 Chat Completions；纪要与对话都按所选模型所在接口的格式调用
+- 纪要模型与每个对话模型都由一个或多个「接口 · 模型」组成，分配方式有均衡与主备两种：均衡按权重随机排出尝试顺序，主备按配置顺序；调用失败时换下一个，失败过的模型 1 分钟内排到最后。逻辑在 `internal/llm/route.go`
+- 纪要每次尝试的用量都记入 `llm_calls`；对话在第一轮成功后固定使用这个模型，已经输出内容后出错不再换模型
+- 保存模型接口时，纪要模型与对话模型用到的模型必须都还在接口里勾选着，否则拒绝保存
+- 设置项：`llm_providers` 存模型接口，`summary_model` 存纪要模型，`chat_models` 存对话模型，三者都是 JSON；`chat_default_model` 存默认对话模型的 ID
+
 ## 对话
 
 - 对话 Agent 在 `internal/chat`，提示词是 `internal/chat/prompt.md`，网页与机器人共用。模型通过工具检索：`search_minutes` 按时间段与关键词找妙记，`read_minutes` 读纪要正文，`read_transcript` 用所有者的令牌读逐字稿；一个问题最多 8 轮工具调用，用完后要求直接作答
-- 对话模型按接口配置：填接口地址与密钥后经 `GET {接口地址}/models` 取模型列表，勾选给对话用的模型并指定默认模型；接口 ID 由前端生成，模型 ID 是「接口 ID:模型名」；密钥留空时沿用同一地址已保存的密钥（这个接口原来的或纪要模型的），地址变了不沿用。一个接口都没有时沿用纪要的模型。网页提问时可选模型，机器人用默认模型。模型必须支持流式输出与工具调用
-- 对话模型接口有 Chat Completions 与 Responses 两种格式，在接口上设置，没设置时 `api.openai.com` 用 Responses、其余用 Chat Completions。OpenAI 的新模型在 Chat Completions 里不能同时用推理与工具调用（报 `Function tools with reasoning_effort are not supported`），只能走 `/v1/responses`。Responses 首轮发送系统提示词（`instructions`）与全部历史，之后用 `previous_response_id` 接续、只发工具结果（`function_call_output`），推理过程由接口保存；`instructions` 每轮都要重新给出
+- 对话模型在后台添加，可起名称并指定默认模型，ID 由前端生成；一个都没有时沿用纪要模型。网页提问时可选模型，机器人用默认模型。模型必须支持流式输出与工具调用
+- OpenAI 的新模型在 Chat Completions 里不能同时用推理与工具调用（报 `Function tools with reasoning_effort are not supported`），只能走 `/v1/responses`。Responses 首轮发送系统提示词（`instructions`）与全部历史，之后用 `previous_response_id` 接续、只发工具结果（`function_call_output`），推理过程由接口保存；`instructions` 每轮都要重新给出
 - 检索范围属于对话：管理员可选全部成员，成员只能检索自己的妙记；可再限定时间段或手动选择至多 20 条妙记
 - 模型用 `[#记录编号]`、`[#记录编号@mm:ss]` 标注出处，程序按首次出现的顺序改写成 `{{cite:序号}}`、`{{cite:序号@mm:ss}}` 并生成引用来源（纪要链接、妙记链接、`妙记链接?t=毫秒` 的时间点链接）；看不到或不存在的编号直接删掉。历史消息回传给模型前再改回编号写法
 - 网页提问走 SSE：依次推送 `chat`、`question`、`step`、`delta`、`reset`、`answer`；`reset` 表示模型转去调用工具，此前的增量作废；没有输出时每 15 秒发一行 `: ping` 注释，避免反向代理按读超时断开。同一对话同时只回答一个问题；请求断开或进程退出时回答以「回答已中断」保存，退出时等回答存好再关数据库

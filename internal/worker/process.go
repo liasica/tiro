@@ -223,7 +223,6 @@ func (w *Worker) summarize(ctx context.Context, config *store.Config, accessToke
 		return &skipError{reason: fmt.Sprintf("逐字稿过短，共 %d 字", chars)}
 	}
 
-	model := llm.Config{BaseURL: config.LLMBaseURL, APIKey: config.LLMAPIKey, Model: config.LLMModel}
 	input := summary.Input{
 		Title:         info.Title,
 		MinuteURL:     info.URL,
@@ -234,15 +233,11 @@ func (w *Worker) summarize(ctx context.Context, config *store.Config, accessToke
 		Transcript:    transcript,
 	}
 
-	var (
-		result *summary.Result
-		usage  llm.Usage
-	)
+	var result *summary.Result
 
-	result, usage, err = summary.Generate(ctx, model, config.Prompt, input)
-
-	w.recordUsage(ctx, record.ID, usage, err)
-
+	result, err = summary.Generate(ctx, config.SummaryModel(), config.Prompt, input, func(usage llm.Usage, cause error) {
+		w.recordUsage(ctx, record.ID, usage, cause)
+	})
 	if err != nil {
 		return err
 	}

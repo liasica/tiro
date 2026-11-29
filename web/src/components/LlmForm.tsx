@@ -6,26 +6,12 @@ import { api } from '../lib/api'
 import { atLeast } from '../lib/ui'
 import { Button, Field, Input } from './ui'
 
-// 模型接口表单：设置页与初始化向导第 3 步共用
-export function LlmForm({
-  initial,
-  submitText = '保存',
-  onSaved,
-}: {
-  initial?: Settings['llm']
-  submitText?: string
-  onSaved: (s: Settings) => void
-}) {
-  const [baseUrl, setBaseUrl] = useState(initial?.base_url ?? '')
-  const [model, setModel] = useState(initial?.model ?? '')
+// 初始化向导第 3 步的模型接口表单：保存后新增一个模型接口并设为纪要模型
+export function LlmForm({ submitText = '保存', onSaved }: { submitText?: string; onSaved: (s: Settings) => void }) {
+  const [baseUrl, setBaseUrl] = useState('')
+  const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [result, setResult] = useState<LlmTestResult | null>(null)
-  const keySet = initial?.api_key_set ?? false
-  // 地址改了之后已保存的密钥不再沿用
-  const url = baseUrl.trim().replace(/\/+$/, '')
-  const urlChanged = keySet && url !== (initial?.base_url ?? '')
-  // 向导里没有已保存的配置，始终可以提交
-  const dirty = !initial || url !== initial.base_url || model.trim() !== initial.model || apiKey.trim() !== ''
 
   const test = useMutation({
     mutationFn: () => api.testLlm({ base_url: baseUrl.trim(), model: model.trim(), ...(apiKey ? { api_key: apiKey } : {}) }),
@@ -47,7 +33,7 @@ export function LlmForm({
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (canSubmit && dirty) save.mutate()
+    if (canSubmit) save.mutate()
   }
 
   return (
@@ -58,13 +44,13 @@ export function LlmForm({
       <Field label="模型" htmlFor="llm-model">
         <Input id="llm-model" value={model} onChange={(e) => setModel(e.target.value)} placeholder="模型名称" autoComplete="off" spellCheck={false} />
       </Field>
-      <Field label="API Key" htmlFor="llm-key" hint={urlChanged ? '接口地址已修改，原密钥不再沿用，需要时重新填写' : keySet ? '已保存，留空则不修改' : '接口不需要密钥时留空'}>
+      <Field label="API Key" htmlFor="llm-key" hint="接口不需要密钥时留空">
         <Input
           id="llm-key"
           type="password"
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
-          placeholder={keySet && !urlChanged ? '••••••••••••' : 'sk-…'}
+          placeholder="sk-…"
           autoComplete="new-password"
           spellCheck={false}
         />
@@ -74,7 +60,7 @@ export function LlmForm({
       {save.isError && <p className="text-[13px] text-err">{save.error.message}</p>}
 
       <div className="flex flex-wrap gap-2 pt-1">
-        <Button variant="primary" type="submit" loading={save.isPending} disabled={!canSubmit || !dirty}>
+        <Button variant="primary" type="submit" loading={save.isPending} disabled={!canSubmit}>
           {submitText}
         </Button>
         <Button onClick={() => test.mutate()} loading={test.isPending} disabled={!canSubmit}>
@@ -87,7 +73,7 @@ export function LlmForm({
 }
 
 // 测试连接的结果
-function LlmTestResultBox({ result }: { result: LlmTestResult }) {
+export function LlmTestResultBox({ result }: { result: LlmTestResult }) {
   return (
     <div className="anim-fade rounded-lg border border-line bg-surface px-3.5 py-2.5 text-[13px]">
       {result.ok ? (

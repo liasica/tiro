@@ -143,12 +143,7 @@ func (s *Service) Ask(ctx context.Context, request Request, callbacks Callbacks)
 		callbacks:   callbacks,
 		minutes:     make(map[int64]*store.Minute),
 		transcripts: make(map[int64][]rune),
-		model: llm.Config{
-			BaseURL: request.Model.BaseURL,
-			APIKey:  request.Model.APIKey,
-			Model:   request.Model.Model,
-			API:     request.Model.API,
-		},
+		model:       request.Model.Route,
 	}
 
 	answer := r.answer(ctx, chat.ID, r.session(ctx, history), request.Question)
@@ -216,7 +211,7 @@ type run struct {
 	store     *store.Store
 	user      *store.User
 	scope     scope
-	model     llm.Config
+	model     llm.Route
 	callbacks Callbacks
 	steps     []store.ChatStep
 	usage     llm.Usage

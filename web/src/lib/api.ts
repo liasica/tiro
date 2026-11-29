@@ -103,7 +103,6 @@ export interface ChatContext {
 export interface ChatModelOption {
   id: string
   name: string
-  model: string
 }
 
 export interface ChatSummary {
@@ -198,33 +197,50 @@ export type ChatEvent =
   | { event: 'reset'; data: Record<string, never> }
   | { event: 'answer'; data: ChatMessage }
 
-// 对话模型按接口配置，models 是勾选给对话用的模型
-// 对话模型接口的格式
-export type ChatApi = 'chat_completions' | 'responses'
+// 模型接口的格式
+export type LlmApi = 'chat_completions' | 'responses'
 
-export interface ChatProviderSetting {
+// 模型接口，models 是勾选给纪要与对话选用的模型
+export interface ProviderSetting {
   id: string
   name: string
   base_url: string
-  api: ChatApi
+  api: LlmApi
   api_key_set: boolean
   models: string[]
 }
 
-export interface ChatProviderInput {
+export interface ProviderInput {
   id: string
   name: string
   base_url: string
-  api: ChatApi
+  api: LlmApi
   api_key?: string
   models: string[]
 }
 
+// 分配方式：balance 按权重随机分配，failover 按顺序使用
+export type RouteStrategy = 'balance' | 'failover'
+
+export interface RouteTarget {
+  provider_id: string
+  model: string
+  weight: number
+}
+
+// 纪要或对话使用的模型，由一个或多个接口上的模型组成；id 与 name 只有对话模型使用
+export interface ModelRoute {
+  id: string
+  name: string
+  strategy: RouteStrategy
+  targets: RouteTarget[]
+}
+
 export interface Settings {
   feishu: { app_id: string; app_secret_set: boolean }
-  llm: { base_url: string; model: string; api_key_set: boolean }
-  // default_id 形如 `${provider_id}:${model}`
-  chat: { providers: ChatProviderSetting[]; default_id: string }
+  providers: ProviderSetting[]
+  summary_model: ModelRoute
+  chat: { models: ModelRoute[]; default_id: string }
   bot: { connected: boolean; error: string; connected_at: string | null }
   poll_interval_seconds: number
   folder_name: string
@@ -235,8 +251,11 @@ export interface Settings {
 }
 
 export interface SettingsPatch {
-  llm?: { base_url?: string; model?: string; api_key?: string }
-  chat?: { providers: ChatProviderInput[]; default_id: string }
+  // 初始化向导：新增一个模型接口并设为纪要模型
+  llm?: { base_url: string; model: string; api_key?: string }
+  providers?: ProviderInput[]
+  summary_model?: ModelRoute
+  chat?: { models: ModelRoute[]; default_id: string }
   poll_interval_seconds?: number
   folder_name?: string
   min_transcript_chars?: number
@@ -244,8 +263,10 @@ export interface SettingsPatch {
   prompt?: string
 }
 
+// 给出 provider_id 时用已保存的接口，否则用 base_url 与 api_key
 export interface LlmTestInput {
-  base_url: string
+  provider_id?: string
+  base_url?: string
   model: string
   api_key?: string
 }

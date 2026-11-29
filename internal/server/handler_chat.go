@@ -135,15 +135,14 @@ func (s *Server) handleChatModels(w http.ResponseWriter, r *http.Request, _ *sto
 	}
 
 	type option struct {
-		ID    string `json:"id"`
-		Name  string `json:"name"`
-		Model string `json:"model"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
 	}
 
 	items := make([]option, 0)
 
 	for _, model := range config.ChatModelOptions() {
-		items = append(items, option{ID: model.ID, Name: model.Name, Model: model.Model})
+		items = append(items, option{ID: model.ID, Name: model.Name})
 	}
 
 	defaultModel, _ := config.ChatModel("")
