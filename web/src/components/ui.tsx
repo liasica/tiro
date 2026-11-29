@@ -241,14 +241,14 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 disabled:opacity-45',
-        checked ? 'border-accent bg-accent' : 'border-line-strong bg-raised',
+        'inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45',
+        checked ? 'bg-accent hover:bg-accent-strong' : 'bg-line-strong hover:bg-faint/50',
       )}
     >
       <span
         className={cx(
-          'size-3.5 rounded-full shadow transition-transform duration-150',
-          checked ? 'translate-x-[18px] bg-on-accent' : 'translate-x-[2px] bg-muted',
+          'size-5 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.18),0_2px_6px_rgb(0_0_0/0.12)] transition-transform duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none',
+          checked ? 'translate-x-5' : 'translate-x-0',
         )}
       />
     </button>
