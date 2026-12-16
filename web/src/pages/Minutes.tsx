@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, FileText, Plus, RotateCw } from 'lucide-react'
-import { lazy, Suspense, useState, type FormEvent, type MouseEvent } from 'react'
+import { FileText, Plus, RotateCw } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { useSearchParams } from 'react-router'
+import { Pager } from '../components/Pager'
 import { Avatar, Button, ErrorLine, Input, Modal, PageHeader, Segmented, Spinner, StatusBadge } from '../components/ui'
 import type { MinuteRecord, RecordStatus, Scope, Stats } from '../lib/api'
 import { api } from '../lib/api'
@@ -34,6 +35,7 @@ export function Minutes({ admin }: { admin: boolean }) {
   const page = Math.max(1, Number(params.get('page')) || 1)
   const [openId, setOpenId] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
+  const listTop = useRef<HTMLDivElement>(null)
 
   const update = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -62,6 +64,27 @@ export function Minutes({ admin }: { admin: boolean }) {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const columns = admin ? 7 : 6
 
+  const goTo = (next: number) => {
+    update({ page: String(next) })
+    // 列表顶部已滚出视口时回到顶部，从第一行开始看新的一页
+    if ((listTop.current?.getBoundingClientRect().top ?? 0) < 0) listTop.current?.scrollIntoView()
+  }
+
+  // 记录减少后当前页可能超出末页，此时跳到末页
+  const overflow = list.isSuccess && !list.isPlaceholderData && page > pages
+  useEffect(() => {
+    if (!overflow) return
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (pages > 1) next.set('page', String(pages))
+        else next.delete('page')
+        return next
+      },
+      { replace: true },
+    )
+  }, [overflow, pages, setParams])
+
   return (
     <div>
       <PageHeader
@@ -88,14 +111,14 @@ export function Minutes({ admin }: { admin: boolean }) {
 
       <StatsStrip stats={stats.data} />
 
-      <div className="mt-8 mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div ref={listTop} className="mt-8 mb-3 flex scroll-mt-18 flex-wrap items-center justify-between gap-3">
         <Segmented<RecordStatus | ''> value={status} onChange={(v) => update({ status: v, page: '1' })} options={statusOptions} className="max-w-full overflow-x-auto" />
         {list.isFetching && !list.isPending && <Spinner className="size-3.5" />}
       </div>
 
       {list.isError && <ErrorLine error={list.error} onRetry={() => list.refetch()} />}
 
-      <div className="overflow-hidden rounded-xl border border-line bg-surface/70">
+      <div className={cx('overflow-hidden rounded-xl border border-line bg-surface/70 transition-opacity duration-150', list.isPlaceholderData && 'opacity-50')}>
         <table className="w-full table-fixed border-collapse text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs text-faint">
@@ -134,22 +157,7 @@ export function Minutes({ admin }: { admin: boolean }) {
         </table>
       </div>
 
-      {total > 0 && (
-        <div className="mt-4 flex items-center justify-between text-[13px] text-muted">
-          <span className="tabular-nums">共 {total} 条</span>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => update({ page: String(page - 1) })} aria-label="上一页">
-              <ChevronLeft className="size-4" />
-            </Button>
-            <span className="tabular-nums">
-              {page} / {pages}
-            </span>
-            <Button size="sm" variant="ghost" disabled={page >= pages} onClick={() => update({ page: String(page + 1) })} aria-label="下一页">
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
-        </div>
-      )}
+      {total > 0 && <Pager page={Math.min(page, pages)} pages={pages} total={total} onChange={goTo} />}
 
       {openId !== null && (
         <Suspense fallback={null}>
