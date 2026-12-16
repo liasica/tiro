@@ -38,7 +38,9 @@ func (e *skipError) Error() string {
 var errTranscriptPending = errors.New("妙记的逐字稿尚未生成")
 
 // processPending 逐条处理到了时间的待处理记录，模型接口未配置时不处理
-func (w *Worker) processPending(ctx context.Context, config *store.Config) {
+//
+// 到了 nextSync 或有人要求立即检查时先返回，检查完新妙记再接着处理剩下的
+func (w *Worker) processPending(ctx context.Context, config *store.Config, nextSync time.Time) {
 	if !config.LLMConfigured() {
 		return
 	}
@@ -57,6 +59,12 @@ func (w *Worker) processPending(ctx context.Context, config *store.Config) {
 
 		// 数据库出错时结束这一轮，避免对同一条记录原地打转
 		if !w.process(ctx, config, record.ID) {
+			return
+		}
+
+		if w.syncRequested.Load() || !time.Now().Before(nextSync) {
+			w.Wake()
+
 			return
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/liasica/tiro/internal/store"
 	"github.com/liasica/tiro/internal/worker"
@@ -15,6 +16,9 @@ import (
 const (
 	defaultPageSize = 20
 	maxPageSize     = 100
+
+	// 一次请求最多导入的妙记数，更多的由前端分批提交
+	maxImportBatch = 50
 
 	scopeAll = "all"
 )
@@ -74,6 +78,19 @@ func newLLMCallView(call *store.LLMCall) llmCallView {
 		Error:            call.Error,
 		CreatedAt:        timeText(call.CreatedAt),
 	}
+}
+
+// unlistedView 是返回给前端的一条未列出的妙记
+type unlistedView struct {
+	MinuteToken string `json:"minute_token"`
+	Title       string `json:"title"`
+	StartedAt   string `json:"started_at"`
+}
+
+// importFailureView 是返回给前端的一条导入失败记录
+type importFailureView struct {
+	MinuteToken string `json:"minute_token"`
+	Reason      string `json:"reason"`
 }
 
 func newMinuteView(record *store.Minute) minuteView {
@@ -240,25 +257,121 @@ func (s *Server) handleMinuteAdd(w http.ResponseWriter, r *http.Request, user *s
 	}
 
 	record, err := s.worker.AddMinute(r.Context(), user, minuteToken)
-	if errors.Is(err, worker.ErrReauthorize) {
-		writeError(w, http.StatusConflict, "飞书授权已失效，重新扫码登录后再试")
-
-		return
-	}
-
-	if errors.Is(err, worker.ErrBusy) {
-		writeError(w, http.StatusConflict, err.Error())
-
-		return
-	}
-
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "读取妙记失败: "+err.Error())
+		writeFeishuError(w, "读取妙记失败", err)
 
 		return
 	}
 
 	writeJSON(w, http.StatusCreated, newMinuteView(record))
+}
+
+// writeFeishuError 写出以用户身份操作妙记时的错误，action 说明哪一步失败
+func writeFeishuError(w http.ResponseWriter, action string, err error) {
+	switch {
+	case errors.Is(err, worker.ErrReauthorize):
+		writeError(w, http.StatusConflict, "飞书授权已失效，重新扫码登录后再试")
+	case errors.Is(err, worker.ErrBusy):
+		writeError(w, http.StatusConflict, err.Error())
+	default:
+		writeError(w, http.StatusBadGateway, action+": "+err.Error())
+	}
+}
+
+// handleMinuteUnlisted 查找当前用户名下在一段日期内创建、还没有列出的妙记
+func (s *Server) handleMinuteUnlisted(w http.ResponseWriter, r *http.Request, user *store.User) {
+	query := r.URL.Query()
+
+	since, until, message := parseImportRange(query.Get("start_date"), query.Get("end_date"))
+	if message != "" {
+		writeError(w, http.StatusBadRequest, message)
+
+		return
+	}
+
+	unlisted, err := s.worker.FindUnlisted(r.Context(), user, since, until)
+	if err != nil {
+		writeFeishuError(w, "查找妙记失败", err)
+
+		return
+	}
+
+	items := make([]unlistedView, 0, len(unlisted.Minutes))
+	for _, minute := range unlisted.Minutes {
+		items = append(items, unlistedView{MinuteToken: minute.Token, Title: minute.Title, StartedAt: minute.StartedAt})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": unlisted.Total})
+}
+
+// parseImportRange 解析含首尾两天的日期区间，返回的结束时间是结束日期次日零点，不合法时返回提示
+func parseImportRange(startDate, endDate string) (since, until time.Time, message string) {
+	var err error
+
+	if since, err = time.ParseInLocation(time.DateOnly, startDate, time.Local); err != nil {
+		message = "开始日期无效"
+
+		return
+	}
+
+	if until, err = time.ParseInLocation(time.DateOnly, endDate, time.Local); err != nil {
+		message = "结束日期无效"
+
+		return
+	}
+
+	switch {
+	case until.Before(since):
+		message = "开始日期不能晚于结束日期"
+	case !until.Before(since.AddDate(1, 0, 0)):
+		message = "时间范围最长 1 年"
+	}
+
+	until = until.AddDate(0, 0, 1)
+
+	return
+}
+
+// handleMinuteImport 把一批妙记登记入库，按选择排队生成纪要
+func (s *Server) handleMinuteImport(w http.ResponseWriter, r *http.Request, user *store.User) {
+	var input struct {
+		MinuteTokens []string `json:"minute_tokens"`
+		Generate     bool     `json:"generate"`
+	}
+
+	if err := readJSON(r, &input); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
+	if len(input.MinuteTokens) == 0 || len(input.MinuteTokens) > maxImportBatch {
+		writeError(w, http.StatusBadRequest, "每次导入 1 至 "+strconv.Itoa(maxImportBatch)+" 条妙记")
+
+		return
+	}
+
+	for _, minuteToken := range input.MinuteTokens {
+		if !minuteTokenPattern.MatchString(minuteToken) {
+			writeError(w, http.StatusBadRequest, "妙记 token 无效: "+minuteToken)
+
+			return
+		}
+	}
+
+	result, err := s.worker.ImportMinutes(r.Context(), user, input.MinuteTokens, input.Generate)
+	if err != nil {
+		writeFeishuError(w, "导入妙记失败", err)
+
+		return
+	}
+
+	failures := make([]importFailureView, 0, len(result.Failures))
+	for _, failure := range result.Failures {
+		failures = append(failures, importFailureView{MinuteToken: failure.MinuteToken, Reason: failure.Reason})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"imported": result.Imported, "failures": failures})
 }
 
 // parseMinuteToken 从妙记链接或裸 token 里取出 token，识别不出时返回空串

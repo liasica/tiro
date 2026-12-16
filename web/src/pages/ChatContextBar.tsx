@@ -1,10 +1,11 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { CalendarRange, Files, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Button, Checkbox, ErrorLine, Field, Input, Modal, Segmented, Spinner, StatusBadge } from '../components/ui'
+import { RangeFields } from '../components/RangeFields'
+import { Button, Checkbox, ErrorLine, Input, Modal, Segmented, Spinner, StatusBadge } from '../components/ui'
 import type { ChatContext, ContextMinute, MinuteRecord, Scope } from '../lib/api'
 import { api } from '../lib/api'
-import { MAX_CONTEXT_MINUTES, rangeLabel, rangePresets } from '../lib/chat'
+import { MAX_CONTEXT_MINUTES, rangeLabel } from '../lib/chat'
 import { formatTime } from '../lib/format'
 import { cx } from '../lib/ui'
 
@@ -109,7 +110,6 @@ function Chip({ children, onOpen, onClear, clearLabel }: { children: ReactNode; 
 function RangeModal({ start, end, onApply, onClose }: { start: string; end: string; onApply: (start: string, end: string) => void; onClose: () => void }) {
   const [from, setFrom] = useState(start)
   const [to, setTo] = useState(end)
-  const [presets] = useState(rangePresets)
   const invalid = from !== '' && to !== '' && from > to
 
   return (
@@ -132,22 +132,17 @@ function RangeModal({ start, end, onApply, onClose }: { start: string; end: stri
         </>
       }
     >
-      <div className="flex flex-wrap gap-1.5">
-        {presets.map((p) => (
-          <Button key={p.label} size="sm" variant={p.start === from && p.end === to ? 'primary' : 'secondary'} onClick={() => onApply(p.start, p.end)}>
-            {p.label}
-          </Button>
-        ))}
-      </div>
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <Field label="开始日期" htmlFor="range-start">
-          <Input id="range-start" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className="min-w-0" />
-        </Field>
-        <Field label="结束日期" htmlFor="range-end">
-          <Input id="range-end" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="min-w-0" />
-        </Field>
-      </div>
-      <p className={cx('mt-2 text-xs', invalid ? 'text-err' : 'text-faint')}>{invalid ? '开始日期不能晚于结束日期' : '包含开始与结束当天'}</p>
+      <RangeFields
+        start={from}
+        end={to}
+        onChange={(start, end) => {
+          setFrom(start)
+          setTo(end)
+        }}
+        onPreset={onApply}
+        hint="包含开始与结束当天"
+        error={invalid ? '开始日期不能晚于结束日期' : undefined}
+      />
     </Modal>
   )
 }

@@ -106,7 +106,7 @@ func (w *Worker) Run(ctx context.Context) {
 				lastSync = time.Now()
 			}
 
-			w.processPending(ctx, config)
+			w.processPending(ctx, config, lastSync.Add(config.PollInterval))
 		}
 
 		select {
@@ -158,9 +158,16 @@ func (w *Worker) syncUser(ctx context.Context, config *store.Config, user *store
 		return err
 	}
 
-	var minuteTokens []string
+	now := time.Now()
 
-	minuteTokens, err = w.feishu.SearchMinuteTokens(ctx, accessToken, user.OpenID, searchSince(user, time.Now()))
+	var minutes []feishu.FoundMinute
+
+	minutes, err = w.feishu.SearchMinutes(ctx, feishu.MinuteSearch{
+		AccessToken: accessToken,
+		OwnerOpenID: user.OpenID,
+		Since:       searchSince(user, now),
+		Until:       now,
+	})
 	if err != nil {
 		return w.handleAuthError(ctx, config, user, err)
 	}
@@ -172,21 +179,21 @@ func (w *Worker) syncUser(ctx context.Context, config *store.Config, user *store
 		return err
 	}
 
-	for _, minuteToken := range minuteTokens {
-		if _, seen := known[minuteToken]; seen {
+	for _, minute := range minutes {
+		if _, seen := known[minute.Token]; seen {
 			continue
 		}
 
 		var info *feishu.MinuteInfo
 
-		info, err = w.feishu.MinuteInfo(ctx, accessToken, minuteToken)
+		info, err = w.feishu.MinuteInfo(ctx, accessToken, minute.Token)
 		if feishu.IsAuthorizationInvalid(err) {
 			return w.handleAuthError(ctx, config, user, err)
 		}
 
 		// 单条读取失败不影响其余妙记，下一轮检查还会再遇到它
 		if err != nil {
-			slog.Warn("读取妙记信息失败", "token", minuteToken, "error", err)
+			slog.Warn("读取妙记信息失败", "token", minute.Token, "error", err)
 
 			continue
 		}

@@ -58,6 +58,18 @@ export interface MinuteRecord {
   finished_at: string | null
 }
 
+// 时间范围内还没有列出的妙记，title 与 started_at 可能为空
+export interface UnlistedMinute {
+  minute_token: string
+  title: string
+  started_at: string
+}
+
+export interface ImportResult {
+  imported: number
+  failures: { minute_token: string; reason: string }[]
+}
+
 export interface LlmCall {
   id: number
   model: string
@@ -419,6 +431,8 @@ export const api = {
   minute: (id: number) => request<MinuteDetail>('GET', `/minutes/${id}`),
   generate: (id: number) => request<void>('POST', `/minutes/${id}/generate`),
   addMinute: (url: string) => request<MinuteRecord>('POST', '/minutes', { url }),
+  unlistedMinutes: (start_date: string, end_date: string) => request<Page<UnlistedMinute>>('GET', `/minutes/unlisted${qs({ start_date, end_date })}`),
+  importMinutes: (minute_tokens: string[], generate: boolean) => request<ImportResult>('POST', '/minutes/import', { minute_tokens, generate }),
   stats: (scope: Scope) => request<Stats>('GET', `/stats${qs({ scope })}`),
 
   settings: () => request<Settings>('GET', '/settings'),

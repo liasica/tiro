@@ -113,6 +113,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/chats/{id}/end", s.withUser(s.handleChatEnd))
 
 	mux.HandleFunc("POST /api/minutes", s.withAdmin(s.handleMinuteAdd))
+	mux.HandleFunc("GET /api/minutes/unlisted", s.withAdmin(s.handleMinuteUnlisted))
+	mux.HandleFunc("POST /api/minutes/import", s.withAdmin(s.handleMinuteImport))
 	mux.HandleFunc("POST /api/minutes/{id}/generate", s.withAdmin(s.handleMinuteGenerate))
 	mux.HandleFunc("GET /api/settings", s.withAdmin(s.handleSettingsGet))
 	mux.HandleFunc("PUT /api/settings", s.withAdmin(s.handleSettingsPut))

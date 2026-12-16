@@ -17,6 +17,7 @@ import json
 import sys
 import time
 import urllib.parse
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8477
@@ -61,6 +62,22 @@ MINUTES = {
         "summary": "",
     },
 }
+
+# 授权前的历史会议，每天 2 条，用于联调按时间范围导入
+for index in range(1, 141):
+    MINUTES[f"obcnhistory{index:013d}"] = {
+        "title": f"历史会议 {index}",
+        "created": START - 86400 - index * 43200,
+        "duration": 1800,
+        "transcript": MINUTES["obcnfake0000000000000001"]["transcript"],
+        "summary": "",
+    }
+
+# 授权 5 秒后才创建的妙记，扮演授权之后的新会议
+NEW_MINUTES = ("obcnfake0000000000000001", "obcnfake0000000000000003")
+
+# 搜索接口一次查询最多返回的条数
+SEARCH_LIMIT = 50
 
 REPLY = """# 接口改版与联调安排
 
@@ -121,6 +138,30 @@ class Handler(BaseHTTPRequestHandler):
         if "json" in (self.headers.get("Content-Type") or ""):
             return json.loads(raw or "{}")
         return {key: values[0] for key, values in urllib.parse.parse_qs(raw).items()}
+
+    def create_new_minutes(self):
+        for token in NEW_MINUTES:
+            MINUTES[token]["created"] = time.time() + 5
+
+    def search(self, body):
+        """按创建时间过滤，含起点不含终点，倒序返回前 SEARCH_LIMIT 条"""
+        window = body.get("filter", {}).get("create_time", {})
+        since = datetime.fromisoformat(window["start_time"]).timestamp() if window.get("start_time") else 0
+        until = datetime.fromisoformat(window["end_time"]).timestamp() if window.get("end_time") else float("inf")
+        found = [(token, minute) for token, minute in MINUTES.items() if since <= minute["created"] < until]
+        found = sorted(found, key=lambda pair: -pair[1]["created"])[:SEARCH_LIMIT]
+
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
+        offset = int(query.get("page_token") or 0)
+        following = offset + int(query.get("page_size") or 15)
+
+        items = []
+        for token, minute in found[offset:following]:
+            started = datetime.fromtimestamp(minute["created"]).strftime("%Y.%m.%d %H:%M:%S")
+            description = f"所有者: 测试用户 开始时间: {started} 时长: {minute['duration'] // 60} 分 {minute['duration'] % 60} 秒"
+            items.append({"token": token, "display_info": f"{minute['title']}\n{description}", "meta_data": {"description": description}})
+        more = following < len(found)
+        return {"items": items, "has_more": more, "page_token": str(following) if more else ""}
 
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
@@ -196,10 +237,12 @@ class Handler(BaseHTTPRequestHandler):
                 log("authorization_code", {"code": body.get("code"), "redirect_uri": body.get("redirect_uri")})
                 if body.get("code") != "c-fake-oauth":
                     return self.reply({"code": 20003, "error": "invalid_grant", "error_description": "code is invalid"}, 400)
+                self.create_new_minutes()
                 return self.reply({"code": 0, "access_token": "u-fake-oauth", "refresh_token": "r-fake-oauth", "expires_in": 7200,
                                    "refresh_token_expires_in": 604800, "token_type": "Bearer"})
             if not state["approve_auth"]:
                 return self.reply({"error": "authorization_pending"}, 400)
+            self.create_new_minutes()
             return self.reply({"access_token": "u-fake-0", "refresh_token": "r-fake-0", "expires_in": 7200,
                                "refresh_token_expires_in": 604800, "token_type": "Bearer", "scope": state["auth_scope"]})
 
@@ -210,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/open-apis/minutes/v1/minutes/search":
             log("search", body)
-            return self.reply({"code": 0, "data": {"items": [{"token": token} for token in MINUTES], "has_more": False}})
+            return self.reply({"code": 0, "data": self.search(body)})
 
         if path == "/open-apis/drive/v1/files/create_folder":
             log("create_folder", body)

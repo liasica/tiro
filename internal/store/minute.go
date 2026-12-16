@@ -247,10 +247,11 @@ func (s *Store) ListMinutes(ctx context.Context, filter MinuteFilter) ([]*Minute
 // NextPendingMinute 取一条到了处理时间的待处理记录，没有时返回 ErrNotFound
 //
 // 只取所有者授权有效的记录，其余留在待处理状态；成员被停用只影响发现新妙记，已排队的照常处理
+// 同时到时间的先处理最近的妙记，批量导入的历史妙记排在新会议后面
 func (s *Store) NextPendingMinute(ctx context.Context, now time.Time) (*Minute, error) {
 	const query = `SELECT ` + minuteColumns + minuteFrom + `
 		WHERE m.status = ? AND m.next_attempt_at <= ? AND u.auth_status = ?
-		ORDER BY m.next_attempt_at, m.id LIMIT 1`
+		ORDER BY m.next_attempt_at, m.minute_created_at DESC, m.id LIMIT 1`
 
 	return scanMinute(s.db.QueryRowContext(ctx, query, StatusPending, now.Unix(), AuthActive))
 }

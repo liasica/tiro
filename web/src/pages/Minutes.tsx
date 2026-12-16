@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, RotateCw } from 'lucide-react'
+import { CalendarRange, FileText, Plus, RotateCw } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { Pager } from '../components/Pager'
@@ -9,6 +9,7 @@ import { api } from '../lib/api'
 import { formatCount, formatDuration, formatTime, formatTokens } from '../lib/format'
 import { useToast } from '../lib/toast'
 import { cx, generateLabel } from '../lib/ui'
+import { ImportMinutes } from './ImportMinutes'
 
 // 详情抽屉含 Markdown 渲染，按需加载
 const MinuteDrawer = lazy(() => import('./MinuteDrawer').then((m) => ({ default: m.MinuteDrawer })))
@@ -35,6 +36,7 @@ export function Minutes({ admin }: { admin: boolean }) {
   const page = Math.max(1, Number(params.get('page')) || 1)
   const [openId, setOpenId] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
   const listTop = useRef<HTMLDivElement>(null)
 
   const update = (patch: Record<string, string>) => {
@@ -100,6 +102,10 @@ export function Minutes({ admin }: { admin: boolean }) {
                   { value: 'all', label: '全部成员' },
                 ]}
               />
+              <Button onClick={() => setImporting(true)}>
+                <CalendarRange className="size-4" />
+                按时间导入
+              </Button>
               <Button variant="primary" onClick={() => setAdding(true)}>
                 <Plus className="size-4" />
                 添加妙记
@@ -164,6 +170,7 @@ export function Minutes({ admin }: { admin: boolean }) {
           <MinuteDrawer id={openId} admin={admin} onClose={() => setOpenId(null)} />
         </Suspense>
       )}
+      {admin && importing && <ImportMinutes onClose={() => setImporting(false)} />}
       {admin && adding && <AddMinute onClose={() => setAdding(false)} onAdded={(r) => setOpenId(r.id)} />}
     </div>
   )
