@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	defaultPageSize = 20
+	defaultPageSize = 100
 	maxPageSize     = 100
 
 	// 一次请求最多导入的妙记数，更多的由前端分批提交
@@ -128,10 +128,19 @@ func (s *Server) handleMinuteList(w http.ResponseWriter, r *http.Request, user *
 	page := positiveInt(query.Get("page"), 1)
 	pageSize := min(positiveInt(query.Get("page_size"), defaultPageSize), maxPageSize)
 
+	since, until, message := parseDateRange(query.Get("start_date"), query.Get("end_date"))
+	if message != "" {
+		writeError(w, http.StatusBadRequest, message)
+
+		return
+	}
+
 	records, total, err := s.store.ListMinutes(r.Context(), store.MinuteFilter{
 		UserID:  scopedUserID(r, user),
 		Status:  query.Get("status"),
 		Keyword: query.Get("q"),
+		Since:   since,
+		Until:   until,
 		Limit:   pageSize,
 		Offset:  (page - 1) * pageSize,
 	})
@@ -304,30 +313,47 @@ func (s *Server) handleMinuteUnlisted(w http.ResponseWriter, r *http.Request, us
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": unlisted.Total})
 }
 
-// parseImportRange 解析含首尾两天的日期区间，返回的结束时间是结束日期次日零点，不合法时返回提示
-func parseImportRange(startDate, endDate string) (since, until time.Time, message string) {
+// parseDateRange 解析含首尾两天的日期区间，返回的结束时间是结束日期次日零点；空串表示不限，不合法时返回提示
+func parseDateRange(startDate, endDate string) (since, until time.Time, message string) {
 	var err error
 
-	if since, err = time.ParseInLocation(time.DateOnly, startDate, time.Local); err != nil {
-		message = "开始日期无效"
+	if startDate != "" {
+		if since, err = time.ParseInLocation(time.DateOnly, startDate, time.Local); err != nil {
+			message = "开始日期无效"
 
-		return
+			return
+		}
 	}
 
-	if until, err = time.ParseInLocation(time.DateOnly, endDate, time.Local); err != nil {
-		message = "结束日期无效"
+	if endDate != "" {
+		if until, err = time.ParseInLocation(time.DateOnly, endDate, time.Local); err != nil {
+			message = "结束日期无效"
 
-		return
+			return
+		}
+
+		until = until.AddDate(0, 0, 1)
 	}
 
-	switch {
-	case until.Before(since):
+	if startDate != "" && endDate != "" && !since.Before(until) {
 		message = "开始日期不能晚于结束日期"
-	case !until.Before(since.AddDate(1, 0, 0)):
+	}
+
+	return
+}
+
+// parseImportRange 解析导入的日期区间，首尾都要给出且不超过 1 年
+func parseImportRange(startDate, endDate string) (since, until time.Time, message string) {
+	if startDate == "" || endDate == "" {
+		message = "选择开始与结束日期"
+
+		return
+	}
+
+	since, until, message = parseDateRange(startDate, endDate)
+	if message == "" && until.After(since.AddDate(1, 0, 0)) {
 		message = "时间范围最长 1 年"
 	}
-
-	until = until.AddDate(0, 0, 1)
 
 	return
 }

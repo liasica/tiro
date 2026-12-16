@@ -297,4 +297,6 @@ class Handler(BaseHTTPRequestHandler):
         self.reply({"code": 404, "msg": "unknown " + path}, 404)
 
 
+# 并发生成时连接较多，加大等待队列
+ThreadingHTTPServer.request_queue_size = 128
 ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

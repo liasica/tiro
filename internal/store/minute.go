@@ -44,10 +44,14 @@ type Minute struct {
 }
 
 // MinuteFilter 是列表查询条件，UserID 为 0 表示不限所有者，Keyword 按标题模糊匹配
+//
+// 妙记时间的范围含 Since 不含 Until，零值表示不限
 type MinuteFilter struct {
 	UserID  int64
 	Status  string
 	Keyword string
+	Since   time.Time
+	Until   time.Time
 	Limit   int
 	Offset  int
 }
@@ -213,6 +217,18 @@ func (s *Store) ListMinutes(ctx context.Context, filter MinuteFilter) ([]*Minute
 		where += ` AND m.title LIKE ? ESCAPE '\'`
 
 		args = append(args, likePattern(keyword))
+	}
+
+	if !filter.Since.IsZero() {
+		where += ` AND m.minute_created_at >= ?`
+
+		args = append(args, filter.Since.Unix())
+	}
+
+	if !filter.Until.IsZero() {
+		where += ` AND m.minute_created_at < ?`
+
+		args = append(args, filter.Until.Unix())
 	}
 
 	var total int
