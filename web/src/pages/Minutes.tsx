@@ -285,7 +285,7 @@ function AddMinute({ onClose, onAdded }: { onClose: () => void; onAdded: (r: Min
   const add = useMutation({
     mutationFn: () => api.addMinute(url.trim()),
     onSuccess: (r) => {
-      toast('已添加，加入生成队列')
+      toast(r.status === 'done' ? '这条妙记已生成过纪要，不重复生成' : '已加入生成队列')
       qc.invalidateQueries({ queryKey: ['minutes'] })
       qc.invalidateQueries({ queryKey: ['stats'] })
       onClose()
@@ -301,7 +301,7 @@ function AddMinute({ onClose, onAdded }: { onClose: () => void; onAdded: (r: Min
     <Modal title="添加妙记" onClose={onClose}>
       <form onSubmit={onSubmit} className="space-y-3">
         <Input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="妙记链接或 token" spellCheck={false} />
-        <p className="text-xs text-faint">支持妙记链接或 token，添加后立即排队生成纪要。</p>
+        <p className="text-xs text-faint">支持妙记链接或 token，添加后立即排队生成纪要，已生成过的不重复生成。</p>
         {add.isError && <p className="text-[13px] text-err">{add.error.message}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={onClose}>

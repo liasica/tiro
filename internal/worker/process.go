@@ -37,15 +37,15 @@ func (e *skipError) Error() string {
 // errTranscriptPending 表示妙记的逐字稿还没生成，稍后再试
 var errTranscriptPending = errors.New("妙记的逐字稿尚未生成")
 
-// processPending 逐条处理到了时间的待处理记录，模型接口未配置时不处理
+// processPending 领取到了时间的待处理记录并发处理，同时处理的条数不超过设置的并发数，模型接口未配置时不处理
 //
-// 到了 nextSync 或有人要求立即检查时先返回，检查完新妙记再接着处理剩下的
-func (w *Worker) processPending(ctx context.Context, config *store.Config, nextSync time.Time) {
+// 只在主循环里调用，领取后立即返回；每处理完一条就唤醒主循环领取下一条
+func (w *Worker) processPending(ctx context.Context, config *store.Config) {
 	if !config.LLMConfigured() {
 		return
 	}
 
-	for ctx.Err() == nil {
+	for ctx.Err() == nil && int(w.active.Load()) < config.Concurrency {
 		record, err := w.store.NextPendingMinute(ctx, time.Now())
 		if errors.Is(err, store.ErrNotFound) {
 			return
@@ -57,41 +57,40 @@ func (w *Worker) processPending(ctx context.Context, config *store.Config, nextS
 			return
 		}
 
-		// 数据库出错时结束这一轮，避免对同一条记录原地打转
-		if !w.process(ctx, config, record.ID) {
-			return
-		}
+		var claimed bool
 
-		if w.syncRequested.Load() || !time.Now().Before(nextSync) {
-			w.Wake()
+		claimed, err = w.store.ClaimMinute(ctx, record.ID)
+		if err != nil {
+			slog.Error("领取待处理记录失败", "id", record.ID, "error", err)
 
 			return
 		}
+
+		// 记录刚被别处改了状态，放弃这一条
+		if !claimed {
+			continue
+		}
+
+		w.active.Add(1)
+		w.running.Go(func() {
+			defer func() {
+				w.active.Add(-1)
+				w.Wake()
+			}()
+
+			w.process(ctx, config, record.ID)
+		})
 	}
 }
 
-// process 处理一条记录并把结果写回，数据库读写出错时返回 false
-func (w *Worker) process(ctx context.Context, config *store.Config, recordID int64) bool {
-	claimed, err := w.store.ClaimMinute(ctx, recordID)
-	if err != nil {
-		slog.Error("领取待处理记录失败", "id", recordID, "error", err)
-
-		return false
-	}
-
-	// 记录刚被别处改了状态，放弃这一条
-	if !claimed {
-		return true
-	}
-
+// process 处理一条已领取的记录并把结果写回
+func (w *Worker) process(ctx context.Context, config *store.Config, recordID int64) {
 	// 领取之后重新读一遍，拿到最新的内容
-	var record *store.Minute
-
-	record, err = w.store.Minute(ctx, recordID)
+	record, err := w.store.Minute(ctx, recordID)
 	if err != nil {
 		slog.Error("读取记录失败", "id", recordID, "error", err)
 
-		return false
+		return
 	}
 
 	var user *store.User
@@ -100,7 +99,7 @@ func (w *Worker) process(ctx context.Context, config *store.Config, recordID int
 	if err != nil {
 		slog.Error("读取记录的所有者失败", "id", recordID, "error", err)
 
-		return false
+		return
 	}
 
 	w.settle(ctx, config, user, record, w.generate(ctx, config, user, record))
@@ -108,11 +107,7 @@ func (w *Worker) process(ctx context.Context, config *store.Config, recordID int
 	// 进程退出时 ctx 已取消，换一个不受影响的上下文把状态写回去
 	if err = w.store.UpdateMinute(context.WithoutCancel(ctx), record); err != nil {
 		slog.Error("写回记录失败", "id", recordID, "error", err)
-
-		return false
 	}
-
-	return true
 }
 
 // settle 按生成结果决定记录的下一个状态
@@ -132,7 +127,7 @@ func (w *Worker) settle(ctx context.Context, config *store.Config, user *store.U
 	case errors.Is(cause, feishu.ErrDocumentUncertain):
 		// 文档可能已经建好，自动重试会留下重复文档，交给人来判断
 		record.Status = store.StatusFailed
-		record.Reason = cause.Error() + "，到飞书云空间确认后再决定是否重新生成"
+		record.Reason = uncertainReason(cause)
 		record.FinishedAt = time.Now()
 
 		slog.Warn("纪要文档的创建结果未知", "title", record.Title, "error", cause)
@@ -168,6 +163,11 @@ func (w *Worker) settle(ctx context.Context, config *store.Config, user *store.U
 	}
 }
 
+// uncertainReason 写出建文档结果未知时的失败原因与处理办法
+func uncertainReason(cause error) string {
+	return cause.Error() + "，到飞书云空间确认后再决定是否重新生成"
+}
+
 // generate 完成一条妙记从取内容到发通知的全过程，过程中取得的信息直接写进 record
 func (w *Worker) generate(ctx context.Context, config *store.Config, user *store.User, record *store.Minute) error {
 	accessToken, err := w.AccessToken(ctx, config, user)
@@ -195,8 +195,8 @@ func (w *Worker) generate(ctx context.Context, config *store.Config, user *store
 
 	record.DocURL = document.URL
 
-	// 只发文档链接，飞书客户端会渲染成带正文预览的文档卡片
-	if err = w.feishu.SendText(ctx, credentialOf(config), user.OpenID, document.URL); err != nil {
+	// 只发文档链接，飞书客户端会渲染成带正文预览的文档卡片；服务停止时文档已建好，通知照常发出
+	if err = w.feishu.SendText(context.WithoutCancel(ctx), credentialOf(config), user.OpenID, document.URL); err != nil {
 		slog.Warn("发送飞书通知失败", "user", user.Name, "error", err)
 	}
 
@@ -315,19 +315,45 @@ func (w *Worker) createInFolder(ctx context.Context, config *store.Config, user 
 		slog.Warn("纪要文件夹不可用，重新创建", "user", user.Name, "error", err)
 	}
 
-	folderToken, err := w.feishu.CreateFolder(ctx, accessToken, config.FolderName)
-	if err != nil {
-		return nil, fmt.Errorf("创建文件夹「%s」失败: %w", config.FolderName, err)
-	}
-
-	if err = w.store.SetUserFolder(ctx, user.ID, folderToken); err != nil {
+	if err := w.renewFolder(ctx, config, user, accessToken); err != nil {
 		return nil, err
 	}
 
-	user.FolderToken = folderToken
-	draft.FolderToken = folderToken
+	draft.FolderToken = user.FolderToken
 
 	return w.feishu.CreateDocument(ctx, accessToken, draft)
+}
+
+// renewFolder 新建纪要文件夹并记到用户名下，同时处理的另一条记录刚建好时直接沿用
+func (w *Worker) renewFolder(ctx context.Context, config *store.Config, user *store.User, accessToken string) error {
+	w.folderMutex.Lock()
+	defer w.folderMutex.Unlock()
+
+	current, err := w.store.User(ctx, user.ID)
+	if err != nil {
+		return err
+	}
+
+	if current.FolderToken != "" && current.FolderToken != user.FolderToken {
+		user.FolderToken = current.FolderToken
+
+		return nil
+	}
+
+	var folderToken string
+
+	folderToken, err = w.feishu.CreateFolder(ctx, accessToken, config.FolderName)
+	if err != nil {
+		return fmt.Errorf("创建文件夹「%s」失败: %w", config.FolderName, err)
+	}
+
+	if err = w.store.SetUserFolder(ctx, user.ID, folderToken); err != nil {
+		return err
+	}
+
+	user.FolderToken = folderToken
+
+	return nil
 }
 
 // originOf 从妙记链接里取出租户的访问域名，取不出时返回空串

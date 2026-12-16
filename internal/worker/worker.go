@@ -57,6 +57,13 @@ type Worker struct {
 
 	// resultLocks 保证同一条回答同时只有一处在整理成文档
 	resultLocks sync.Map
+
+	// folderMutex 避免同时处理的几条记录各建一个纪要文件夹
+	folderMutex sync.Mutex
+
+	// active 是正在处理的记录数，running 用于退出时等它们收尾
+	active  atomic.Int32
+	running sync.WaitGroup
 }
 
 // New 创建 Worker
@@ -82,9 +89,11 @@ func (w *Worker) RequestSync() {
 	w.Wake()
 }
 
-// Run 运行主循环直到 ctx 结束
+// Run 运行主循环直到 ctx 结束，返回前等正在处理的记录收尾
 func (w *Worker) Run(ctx context.Context) {
-	if err := w.store.ResetProcessing(ctx); err != nil {
+	defer w.running.Wait()
+
+	if err := w.store.ResetProcessing(ctx, uncertainReason(feishu.ErrDocumentUncertain)); err != nil {
 		slog.Error("复位处理中的记录失败", "error", err)
 	}
 
@@ -106,7 +115,7 @@ func (w *Worker) Run(ctx context.Context) {
 				lastSync = time.Now()
 			}
 
-			w.processPending(ctx, config, lastSync.Add(config.PollInterval))
+			w.processPending(ctx, config)
 		}
 
 		select {
@@ -241,7 +250,9 @@ func newRecord(userID int64, info *feishu.MinuteInfo) *store.Minute {
 	}
 }
 
-// AddMinute 手动登记一条妙记并排队生成，已登记过的重新排队
+// AddMinute 手动登记一条妙记并排队生成
+//
+// 已登记过的：失败与跳过的重新排队，已生成与排队中的原样返回
 func (w *Worker) AddMinute(ctx context.Context, user *store.User, minuteToken string) (*store.Minute, error) {
 	config, err := w.store.Config(ctx)
 	if err != nil {
@@ -276,7 +287,7 @@ func (w *Worker) AddMinute(ctx context.Context, user *store.User, minuteToken st
 		return nil, err
 	}
 
-	if !inserted {
+	if !inserted && record.Status != store.StatusDone && record.Status != store.StatusPending {
 		var requeued bool
 
 		requeued, err = w.store.RequeueMinute(ctx, record.ID)

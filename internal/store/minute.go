@@ -299,14 +299,30 @@ func (s *Store) RequeueMinute(ctx context.Context, id int64) (bool, error) {
 	))
 }
 
-// ResetProcessing 把上次进程退出时停在处理中的记录放回待处理队列
+// ResetProcessing 把上次进程退出时停在处理中的记录放回待处理队列，被中断的那一次不算数，尝试次数退回一次
 //
-// 被中断的那一次不算数，尝试次数退回一次
-func (s *Store) ResetProcessing(ctx context.Context) error {
-	const query = `UPDATE minutes SET status = ?, attempts = MAX(attempts - 1, 0), next_attempt_at = 0
-		WHERE status = ?`
+// 正文已经写好的停在建文档这一步，文档可能已经建成，以 uncertainReason 为原因标为失败
+func (s *Store) ResetProcessing(ctx context.Context, uncertainReason string) error {
+	const (
+		failQuery = `UPDATE minutes SET status = ?, reason = ?, finished_at = ?
+			WHERE status = ? AND summary_markdown <> '' AND doc_title <> ''`
+		requeueQuery = `UPDATE minutes SET status = ?, attempts = MAX(attempts - 1, 0), next_attempt_at = 0
+			WHERE status = ?`
+	)
 
-	_, err := s.db.ExecContext(ctx, query, StatusPending, StatusProcessing)
+	_, err := s.db.ExecContext(
+		ctx,
+		failQuery,
+		StatusFailed,
+		uncertainReason,
+		time.Now().Unix(),
+		StatusProcessing,
+	)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.db.ExecContext(ctx, requeueQuery, StatusPending, StatusProcessing)
 
 	return err
 }

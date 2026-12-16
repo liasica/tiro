@@ -11,12 +11,14 @@ import (
 	"github.com/liasica/tiro/internal/llm"
 )
 
-// 运行参数的默认值与下限
+// 运行参数的默认值与上下限
 const (
 	DefaultPollInterval       = 2 * time.Minute
 	MinPollInterval           = 30 * time.Second
 	DefaultFolderName         = "会议纪要"
 	DefaultMinTranscriptChars = 200
+	DefaultConcurrency        = 3
+	MaxConcurrency            = 10
 )
 
 // SummaryModelID 是未添加对话模型时沿用纪要模型的那一项
@@ -115,7 +117,9 @@ type Config struct {
 	PollInterval       time.Duration
 	FolderName         string
 	MinTranscriptChars int
-	Glossary           string
+	// Concurrency 是同时生成纪要的条数
+	Concurrency int
+	Glossary    string
 	// Prompt 为空表示使用内置提示词
 	Prompt     string
 	LastSyncAt time.Time
@@ -134,6 +138,7 @@ func (s *Store) Config(ctx context.Context) (*Config, error) {
 		KeyPollInterval,
 		KeyFolderName,
 		KeyMinTranscriptChars,
+		KeyConcurrency,
 		KeyGlossary,
 		KeyPrompt,
 		KeyLastSyncAt,
@@ -149,6 +154,7 @@ func (s *Store) Config(ctx context.Context) (*Config, error) {
 		PollInterval:       DefaultPollInterval,
 		FolderName:         DefaultFolderName,
 		MinTranscriptChars: DefaultMinTranscriptChars,
+		Concurrency:        DefaultConcurrency,
 		Glossary:           values[KeyGlossary],
 		Prompt:             values[KeyPrompt],
 	}
@@ -168,6 +174,10 @@ func (s *Store) Config(ctx context.Context) (*Config, error) {
 
 	if chars, ok := parseNumber(values[KeyMinTranscriptChars]); ok && chars >= 0 {
 		config.MinTranscriptChars = int(chars)
+	}
+
+	if concurrency, ok := parseNumber(values[KeyConcurrency]); ok && concurrency > 0 {
+		config.Concurrency = int(min(concurrency, MaxConcurrency))
 	}
 
 	if seconds, ok := parseNumber(values[KeyLastSyncAt]); ok {

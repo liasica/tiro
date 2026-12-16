@@ -257,6 +257,7 @@ export interface Settings {
   poll_interval_seconds: number
   folder_name: string
   min_transcript_chars: number
+  concurrency: number
   glossary: string
   prompt: string
   prompt_is_default: boolean
@@ -271,6 +272,7 @@ export interface SettingsPatch {
   poll_interval_seconds?: number
   folder_name?: string
   min_transcript_chars?: number
+  concurrency?: number
   glossary?: string
   prompt?: string
 }

@@ -30,6 +30,7 @@ const (
 	KeyPollInterval       = "poll_interval_seconds"
 	KeyFolderName         = "folder_name"
 	KeyMinTranscriptChars = "min_transcript_chars"
+	KeyConcurrency        = "concurrency"
 	KeyGlossary           = "glossary"
 	KeyPrompt             = "prompt"
 	KeyLastSyncAt         = "last_sync_at"

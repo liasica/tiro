@@ -8,13 +8,14 @@
         TIRO_DATA_DIR=/tmp/tiro-dev ./bin/tiro
 
 扫码步骤用 GET /control?approve_app=1 与 /control?approve_auth=1 模拟确认，
-fail_llm、fail_doc、fail_refresh 置 1 可以模拟对应环节出错，hang_doc 置 1 让建文档的异步任务一直停在处理中，
+fail_llm、fail_doc、fail_refresh 置 1 可以模拟对应环节出错，slow_llm 置 1 让模型每次调用耗时 2 秒，hang_doc 置 1 让建文档的异步任务一直停在处理中，
 deny_oauth 置 1 模拟用户在网页授权页拒绝
 网页授权页直接带着授权码跳回 redirect_uri；浏览器 UA 里带上 Lark/ 即可模拟在飞书客户端内打开后台
 后台里的模型接口地址填 http://127.0.0.1:8477/v1
 """
 import json
 import sys
+import threading
 import time
 import urllib.parse
 from datetime import datetime
@@ -23,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8477
 LOG = sys.argv[2] if len(sys.argv) > 2 else "fake.log"
 START = time.time()
+DOC_LOCK = threading.Lock()
 
 state = {
     "approve_app": False,
@@ -31,6 +33,7 @@ state = {
     "refresh_count": 0,
     "doc_count": 0,
     "fail_llm": False,
+    "slow_llm": False,
     "fail_doc": False,
     "fail_refresh": False,
     "hang_doc": False,
@@ -203,7 +206,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/open-apis/docs_ai/v1/async_tasks/"):
             if state["hang_doc"]:
                 return self.reply({"code": 0, "data": {"task": {"task_id": path.rsplit("/", 1)[1], "status": "processing", "poll_after_ms": 300}}})
-            document = {"document": {"document_id": f"doc_fake_{state['doc_count']}", "url": f"https://example.feishu.cn/docx/doc_fake_{state['doc_count']}"}}
+            document_id = "doc_fake_" + path.rsplit("_", 1)[1]
+            document = {"document": {"document_id": document_id, "url": f"https://example.feishu.cn/docx/{document_id}"}}
             return self.reply({"code": 0, "data": {"task": {"task_id": path.rsplit("/", 1)[1], "status": "success", "result": {"create_document": json.dumps(document)}}}})
 
         self.reply({"code": 404, "msg": "unknown " + path}, 404)
@@ -262,9 +266,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/open-apis/docs_ai/v1/documents":
             if state["fail_doc"]:
                 return self.reply({"code": 99991672, "msg": "Access denied. scope docx:document:create required"}, 400)
-            state["doc_count"] += 1
+            with DOC_LOCK:
+                state["doc_count"] += 1
+                task_id = f"task_{state['doc_count']}"
             log("create_document", body)
-            return self.reply({"code": 0, "data": {"task": {"task_id": f"task_{state['doc_count']}", "status": "processing", "poll_after_ms": 300}}})
+            return self.reply({"code": 0, "data": {"task": {"task_id": task_id, "status": "processing", "poll_after_ms": 300}}})
 
         if path == "/open-apis/im/v1/messages":
             log("message", {"receive_id": body.get("receive_id"), "card": json.loads(body.get("content", "{}"))})
@@ -273,6 +279,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/chat/completions":
             if state["fail_llm"]:
                 return self.reply({"error": {"message": "invalid api key"}}, 401)
+            if state["slow_llm"]:
+                time.sleep(2)
             user = body["messages"][-1]["content"]
             log("chat", {"model": body.get("model"), "auth": self.headers.get("Authorization", ""), "system_len": len(body["messages"][0]["content"]), "user_head": user[:160]})
             content = "连接正常" if "连接测试" in user else REPLY

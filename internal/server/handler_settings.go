@@ -52,6 +52,7 @@ type settingsView struct {
 	PollIntervalSeconds int            `json:"poll_interval_seconds"`
 	FolderName          string         `json:"folder_name"`
 	MinTranscriptChars  int            `json:"min_transcript_chars"`
+	Concurrency         int            `json:"concurrency"`
 	Glossary            string         `json:"glossary"`
 	Prompt              string         `json:"prompt"`
 	PromptIsDefault     bool           `json:"prompt_is_default"`
@@ -108,6 +109,7 @@ type settingsInput struct {
 	PollIntervalSeconds *int             `json:"poll_interval_seconds"`
 	FolderName          *string          `json:"folder_name"`
 	MinTranscriptChars  *int             `json:"min_transcript_chars"`
+	Concurrency         *int             `json:"concurrency"`
 	Glossary            *string          `json:"glossary"`
 	Prompt              *string          `json:"prompt"`
 }
@@ -121,6 +123,7 @@ func newSettingsView(config *store.Config) settingsView {
 	view.PollIntervalSeconds = int(config.PollInterval.Seconds())
 	view.FolderName = config.FolderName
 	view.MinTranscriptChars = config.MinTranscriptChars
+	view.Concurrency = config.Concurrency
 	view.Glossary = config.Glossary
 	view.Prompt = config.Prompt
 	view.PromptIsDefault = config.Prompt == ""
@@ -282,6 +285,17 @@ func (s *Server) collectSettings(ctx context.Context, input settingsInput) (valu
 		}
 
 		values[store.KeyMinTranscriptChars] = strconv.Itoa(chars)
+	}
+
+	if input.Concurrency != nil {
+		concurrency := *input.Concurrency
+		if concurrency < 1 || concurrency > store.MaxConcurrency {
+			message = "同时生成条数需在 1 到 " + strconv.Itoa(store.MaxConcurrency) + " 之间"
+
+			return
+		}
+
+		values[store.KeyConcurrency] = strconv.Itoa(concurrency)
 	}
 
 	if input.Glossary != nil {

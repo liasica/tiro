@@ -101,21 +101,38 @@ function SaveRow({ pending, disabled, error, extra }: { pending: boolean; disabl
   )
 }
 
+// 同时生成纪要的条数上限，与后端一致
+const MAX_CONCURRENCY = 10
+
 function RuntimeForm({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
   const [interval, setPollInterval] = useState(String(settings.poll_interval_seconds))
   const [folder, setFolder] = useState(settings.folder_name)
   const [minChars, setMinChars] = useState(String(settings.min_transcript_chars))
+  const [concurrency, setConcurrency] = useState(String(settings.concurrency))
   const save = useSave(onSaved)
 
   const intervalN = Number(interval)
   const minN = Number(minChars)
-  const valid = Number.isInteger(intervalN) && intervalN > 0 && Number.isInteger(minN) && minN >= 0 && folder.trim() !== ''
+  const concurrencyN = Number(concurrency)
+  const valid =
+    Number.isInteger(intervalN) &&
+    intervalN > 0 &&
+    Number.isInteger(minN) &&
+    minN >= 0 &&
+    Number.isInteger(concurrencyN) &&
+    concurrencyN >= 1 &&
+    concurrencyN <= MAX_CONCURRENCY &&
+    folder.trim() !== ''
   const dirty =
-    intervalN !== settings.poll_interval_seconds || folder.trim() !== settings.folder_name || minN !== settings.min_transcript_chars
+    intervalN !== settings.poll_interval_seconds ||
+    folder.trim() !== settings.folder_name ||
+    minN !== settings.min_transcript_chars ||
+    concurrencyN !== settings.concurrency
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (valid && dirty) save.mutate({ poll_interval_seconds: intervalN, folder_name: folder.trim(), min_transcript_chars: minN })
+    if (valid && dirty)
+      save.mutate({ poll_interval_seconds: intervalN, folder_name: folder.trim(), min_transcript_chars: minN, concurrency: concurrencyN })
   }
 
   return (
@@ -124,13 +141,16 @@ function RuntimeForm({ settings, onSaved }: { settings: Settings; onSaved: (s: S
         <Field label="检查间隔" htmlFor="rt-interval" hint="单位：秒">
           <NumberInput id="rt-interval" min={30} max={86400} step={30} value={interval} onChange={setPollInterval} />
         </Field>
+        <Field label="同时生成条数" htmlFor="rt-concurrency" hint={`1 至 ${MAX_CONCURRENCY}，超出的纪要排队等待`}>
+          <NumberInput id="rt-concurrency" min={1} max={MAX_CONCURRENCY} value={concurrency} onChange={setConcurrency} />
+        </Field>
         <Field label="逐字稿最短字数" htmlFor="rt-min" hint="少于该字数的妙记跳过">
           <NumberInput id="rt-min" min={0} max={100000} step={50} value={minChars} onChange={setMinChars} />
         </Field>
+        <Field label="云空间文件夹" htmlFor="rt-folder" hint="纪要文档创建在每位成员云空间的该文件夹下">
+          <Input id="rt-folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
+        </Field>
       </div>
-      <Field label="云空间文件夹" htmlFor="rt-folder" hint="纪要文档创建在每位成员云空间的该文件夹下">
-        <Input id="rt-folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
-      </Field>
       <SaveRow pending={save.isPending} disabled={!valid || !dirty} error={save.error} />
     </form>
   )

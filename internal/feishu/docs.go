@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -16,6 +17,9 @@ const (
 	// 创建文档转为异步任务后的最长等待时间与轮询间隔
 	documentTaskMaxWait      = 5 * time.Minute
 	documentTaskPollInterval = 3 * time.Second
+
+	// 服务停止后再等这么久，让已发出的建文档请求有机会完成，短于进程退出的收尾时间
+	documentStopGrace = 6 * time.Second
 )
 
 // ErrDocumentUncertain 表示建文档的请求已被受理，但没能确认最终结果
@@ -92,23 +96,60 @@ func (c *Client) CreateDocument(ctx context.Context, accessToken string, draft D
 		payload["parent_token"] = draft.FolderToken
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	graceful, cancel := withGrace(ctx, documentStopGrace)
+	defer cancel()
+
 	var response documentResponse
 
-	err := c.openAPI(ctx, apiRequest{
+	err := c.openAPI(graceful, apiRequest{
 		method:      http.MethodPost,
 		path:        "/open-apis/docs_ai/v1/documents",
 		accessToken: accessToken,
 		payload:     payload,
 	}, &response)
+	if responseLost(err) {
+		return nil, fmt.Errorf("%w: %w", ErrDocumentUncertain, err)
+	}
+
 	if err != nil {
 		return nil, err
 	}
 
 	if response.Task != nil && response.Task.TaskID != "" {
-		return c.waitDocumentTask(ctx, accessToken, c.originOr(draft.Origin), response.Task)
+		return c.waitDocumentTask(graceful, accessToken, c.originOr(draft.Origin), response.Task)
 	}
 
 	return finishDocument(c.originOr(draft.Origin), response.Document)
+}
+
+// withGrace 返回的上下文在 ctx 取消后再延续 grace 这么久
+func withGrace(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
+	extended, cancel := context.WithCancel(context.WithoutCancel(ctx))
+
+	stop := context.AfterFunc(ctx, func() {
+		time.AfterFunc(grace, cancel)
+	})
+
+	return extended, func() {
+		stop()
+		cancel()
+	}
+}
+
+// responseLost 判断请求是否可能已经送达、只是没收到响应，连接没建立起来的不算
+func responseLost(err error) bool {
+	var requestErr *url.Error
+	if !errors.As(err, &requestErr) {
+		return false
+	}
+
+	var networkErr *net.OpError
+
+	return !errors.As(err, &networkErr) || networkErr.Op != "dial"
 }
 
 // originOr 返回拼文档链接用的域名，没有租户域名时退回开放平台的域名
