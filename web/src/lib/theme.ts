@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 
 // 主题模式：跟随系统或手动指定，手动指定时记在 localStorage
 export type ThemeMode = 'system' | 'dark' | 'light'
 
 const KEY = 'tiro-theme'
-const media = () => window.matchMedia('(prefers-color-scheme: dark)')
+const media = window.matchMedia('(prefers-color-scheme: dark)')
+const listeners = new Set<() => void>()
 
 function readMode(): ThemeMode {
   try {
@@ -16,30 +17,37 @@ function readMode(): ThemeMode {
   return 'system'
 }
 
-function apply(mode: ThemeMode) {
-  const dark = mode === 'system' ? media().matches : mode === 'dark'
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+let mode = readMode()
+
+const isDark = () => (mode === 'system' ? media.matches : mode === 'dark')
+
+function apply() {
+  document.documentElement.dataset.theme = isDark() ? 'dark' : 'light'
+  for (const notify of listeners) notify()
+}
+
+media.addEventListener('change', apply)
+
+function setMode(next: ThemeMode) {
+  mode = next
+  try {
+    if (next === 'system') localStorage.removeItem(KEY)
+    else localStorage.setItem(KEY, next)
+  } catch {
+    // 存储不可用时只在本次访问内生效
+  }
+  apply()
+}
+
+function subscribe(notify: () => void) {
+  listeners.add(notify)
+  return () => listeners.delete(notify)
 }
 
 export function useTheme() {
-  const [mode, setMode] = useState<ThemeMode>(readMode)
-
-  useEffect(() => {
-    apply(mode)
-    try {
-      if (mode === 'system') localStorage.removeItem(KEY)
-      else localStorage.setItem(KEY, mode)
-    } catch {
-      // 忽略存储异常
-    }
-    if (mode !== 'system') return
-    const mq = media()
-    const onChange = () => apply('system')
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [mode])
-
-  const cycle = () => setMode((m) => (m === 'system' ? 'dark' : m === 'dark' ? 'light' : 'system'))
-
-  return { mode, cycle }
+  return {
+    mode: useSyncExternalStore(subscribe, () => mode),
+    dark: useSyncExternalStore(subscribe, isDark),
+    setMode,
+  }
 }

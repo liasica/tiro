@@ -1,13 +1,14 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
-import { CalendarRange, Files, X } from 'lucide-react'
+import { Files, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { RangeFields } from '../components/RangeFields'
-import { Button, Checkbox, ErrorLine, Input, Modal, Segmented, Spinner, StatusBadge } from '../components/ui'
+import { Button, Checkbox, ring, Segmented, Spinner, thinScroll } from '@/components/prestigeui/settings-ui'
+import { cn } from '@/lib/utils'
+import { RangeFilter } from '../components/RangeFilter'
+import { ErrorLine, Input, Modal, RecordStatusBadge } from '../components/ui'
 import type { ChatContext, ContextMinute, MinuteRecord, Scope } from '../lib/api'
 import { api } from '../lib/api'
-import { MAX_CONTEXT_MINUTES, rangeLabel } from '../lib/chat'
+import { MAX_CONTEXT_MINUTES } from '../lib/chat'
 import { formatTime } from '../lib/format'
-import { cx } from '../lib/ui'
 
 const PICKER_PAGE_SIZE = 20
 
@@ -23,8 +24,7 @@ export function ContextBar({
   minutes: ContextMinute[]
   onChange: (context: ChatContext, minutes?: ContextMinute[]) => void
 }) {
-  const [dialog, setDialog] = useState<'range' | 'minutes' | null>(null)
-  const hasRange = context.start_date !== '' || context.end_date !== ''
+  const [picking, setPicking] = useState(false)
   const count = context.minute_ids.length
 
   // 已选妙记按 minute_ids 的顺序还原，缺少标题的条目只保留编号
@@ -34,59 +34,44 @@ export function ContextBar({
     <div className="flex flex-wrap items-center gap-2">
       {admin && (
         <Segmented<Scope>
+          label="范围"
           value={context.scope}
           onChange={(scope) => onChange({ ...context, scope })}
           options={[
             { value: 'mine', label: '我的' },
             { value: 'all', label: '全部成员' },
           ]}
-          className="h-7"
         />
       )}
 
-      {hasRange ? (
-        <Chip onOpen={() => setDialog('range')} onClear={() => onChange({ ...context, start_date: '', end_date: '' })} clearLabel="清除时间段">
-          <CalendarRange className="size-3.5" />
-          <span className="tabular-nums">{rangeLabel(context.start_date, context.end_date)}</span>
-        </Chip>
-      ) : (
-        <Button size="sm" variant="ghost" onClick={() => setDialog('range')}>
-          <CalendarRange className="size-3.5" />
-          时间段
-        </Button>
-      )}
+      <RangeFilter
+        label="时间段"
+        size="sm"
+        start={context.start_date}
+        end={context.end_date}
+        onChange={(start_date, end_date) => onChange({ ...context, start_date, end_date })}
+      />
 
       {count > 0 ? (
-        <Chip onOpen={() => setDialog('minutes')} onClear={() => onChange({ ...context, minute_ids: [] }, [])} clearLabel="清除已选妙记">
+        <Chip onOpen={() => setPicking(true)} onClear={() => onChange({ ...context, minute_ids: [] }, [])} clearLabel="清除已选妙记">
           <Files className="size-3.5" />
           已选 {count} 条妙记
         </Chip>
       ) : (
-        <Button size="sm" variant="ghost" onClick={() => setDialog('minutes')}>
+        <Button size="sm" variant="ghost" onClick={() => setPicking(true)}>
           <Files className="size-3.5" />
           选择妙记
         </Button>
       )}
 
-      {dialog === 'range' && (
-        <RangeModal
-          start={context.start_date}
-          end={context.end_date}
-          onClose={() => setDialog(null)}
-          onApply={(start_date, end_date) => {
-            onChange({ ...context, start_date, end_date })
-            setDialog(null)
-          }}
-        />
-      )}
-      {dialog === 'minutes' && (
+      {picking && (
         <MinutePicker
           scope={context.scope}
           initial={selected}
-          onClose={() => setDialog(null)}
+          onClose={() => setPicking(false)}
           onApply={(list) => {
             onChange({ ...context, minute_ids: list.map((m) => m.id) }, list)
-            setDialog(null)
+            setPicking(false)
           }}
         />
       )}
@@ -96,54 +81,14 @@ export function ContextBar({
 
 function Chip({ children, onOpen, onClear, clearLabel }: { children: ReactNode; onOpen: () => void; onClear: () => void; clearLabel: string }) {
   return (
-    <span className="inline-flex h-7 max-w-full items-center rounded-lg border border-accent/30 bg-accent-soft text-[13px] text-accent">
-      <button type="button" onClick={onOpen} className="inline-flex h-full min-w-0 items-center gap-1.5 rounded-l-lg pr-1 pl-2.5 whitespace-nowrap hover:text-accent-strong">
+    <span className="inline-flex h-8 max-w-full items-center rounded-[10px] bg-(--dash-panel) text-[13.5px] font-medium shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)] dark:bg-transparent dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.14)]">
+      <button type="button" onClick={onOpen} className={cn('inline-flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-[10px] pr-1 pl-3 whitespace-nowrap', ring)}>
         {children}
       </button>
-      <button type="button" onClick={onClear} className="grid h-full place-items-center rounded-r-lg pr-2 pl-1 hover:text-accent-strong" aria-label={clearLabel} title={clearLabel}>
+      <button type="button" onClick={onClear} className={cn('mr-0.5 grid size-7 cursor-pointer place-items-center rounded-[8px] text-foreground/45 transition-colors hover:bg-foreground/[0.06] hover:text-foreground', ring)} aria-label={clearLabel} title={clearLabel}>
         <X className="size-3.5" />
       </button>
     </span>
-  )
-}
-
-function RangeModal({ start, end, onApply, onClose }: { start: string; end: string; onApply: (start: string, end: string) => void; onClose: () => void }) {
-  const [from, setFrom] = useState(start)
-  const [to, setTo] = useState(end)
-  const invalid = from !== '' && to !== '' && from > to
-
-  return (
-    <Modal
-      title="时间段"
-      onClose={onClose}
-      footer={
-        <>
-          {(start !== '' || end !== '') && (
-            <Button variant="ghost" className="mr-auto" onClick={() => onApply('', '')}>
-              清除
-            </Button>
-          )}
-          <Button variant="ghost" onClick={onClose}>
-            取消
-          </Button>
-          <Button variant="primary" disabled={invalid} onClick={() => onApply(from, to)}>
-            确定
-          </Button>
-        </>
-      }
-    >
-      <RangeFields
-        start={from}
-        end={to}
-        onChange={(start, end) => {
-          setFrom(start)
-          setTo(end)
-        }}
-        onPreset={onApply}
-        hint="包含开始与结束当天"
-        error={invalid ? '开始日期不能晚于结束日期' : undefined}
-      />
-    </Modal>
   )
 }
 
@@ -204,7 +149,7 @@ function MinutePicker({
       onClose={onClose}
       footer={
         <>
-          <span className="mr-auto self-center text-xs text-faint tabular-nums">
+          <span className="mr-auto self-center text-xs text-foreground/50 tabular-nums">
             已选 {selected.length} / {MAX_CONTEXT_MINUTES}
           </span>
           <Button variant="ghost" onClick={onClose}>
@@ -221,12 +166,12 @@ function MinutePicker({
       {selected.length > 0 && (
         <div className="mt-3 flex max-h-[76px] flex-wrap gap-1.5 overflow-y-auto">
           {selected.map((m) => (
-            <span key={m.id} className="inline-flex h-6 max-w-full items-center gap-1 rounded-md border border-line-strong bg-raised pr-1 pl-2 text-xs">
+            <span key={m.id} className="inline-flex h-6 max-w-full items-center gap-1 rounded-[7px] bg-foreground/[0.06] pr-1 pl-2 text-xs">
               <span className="truncate">{m.title || '未命名妙记'}</span>
               <button
                 type="button"
                 onClick={() => setSelected((s) => s.filter((x) => x.id !== m.id))}
-                className="shrink-0 rounded p-0.5 text-faint hover:text-text"
+                className="shrink-0 rounded p-0.5 text-foreground/50 hover:text-foreground"
                 aria-label={`移除 ${m.title || '未命名妙记'}`}
               >
                 <X className="size-3" />
@@ -236,7 +181,7 @@ function MinutePicker({
         </div>
       )}
 
-      <div className="mt-3 max-h-[min(46dvh,360px)] overflow-y-auto rounded-lg border border-line">
+      <div className={cn('mt-3 max-h-[min(46dvh,360px)] overflow-y-auto rounded-[12px] border border-foreground/[0.09]', thinScroll)}>
         {list.isPending && (
           <div className="grid h-28 place-items-center">
             <Spinner />
@@ -247,33 +192,33 @@ function MinutePicker({
             <ErrorLine error={list.error} onRetry={() => list.refetch()} />
           </div>
         )}
-        {list.data && rows.length === 0 && <p className="py-10 text-center text-[13px] text-muted">{q ? '没有符合条件的妙记' : '暂无妙记'}</p>}
+        {list.data && rows.length === 0 && <p className="py-10 text-center text-[13px] text-foreground/65">{q ? '没有符合条件的妙记' : '暂无妙记'}</p>}
         {rows.map((r) => {
           const checked = chosen.has(r.id)
           const disabled = !checked && full
           return (
             <label
               key={r.id}
-              className={cx(
-                'flex items-start gap-3 border-b border-line px-3 py-2.5 last:border-0',
-                disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-raised/60',
+              className={cn(
+                'flex items-start gap-3 border-b border-foreground/[0.08] px-3 py-2.5 last:border-0',
+                disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-foreground/[0.04]',
               )}
             >
-              <Checkbox checked={checked} disabled={disabled} onChange={() => toggle(r)} className="mt-0.5" />
+              <Checkbox label={r.title || r.minute_token} checked={checked} disabled={disabled} onChange={() => toggle(r)} />
               <span className="min-w-0 flex-1">
-                <span className={cx('block truncate text-sm', !r.title && 'text-faint')}>{r.title || r.minute_token}</span>
-                <span className="block truncate text-xs text-faint tabular-nums">
+                <span className={cn('block truncate text-sm', !r.title && 'text-foreground/50')}>{r.title || r.minute_token}</span>
+                <span className="block truncate text-xs text-foreground/50 tabular-nums">
                   {formatTime(r.minute_created_at)}
                   {scope === 'all' && <span className="ml-3">{r.owner.name}</span>}
                 </span>
               </span>
-              <StatusBadge status={r.status} />
+              <RecordStatusBadge status={r.status} />
             </label>
           )
         })}
         {list.hasNextPage && (
-          <div className="border-t border-line p-1.5">
-            <Button size="sm" variant="ghost" className="w-full" loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
+          <div className="border-t border-foreground/[0.08] p-1.5">
+            <Button size="sm" variant="ghost" className="w-full" busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
               加载更多
             </Button>
           </div>

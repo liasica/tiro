@@ -1,13 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, LogOut } from 'lucide-react'
 import { useCallback, useState, type FormEvent, type ReactNode } from 'react'
+import { panelSurface } from '@/components/prestigeui/dashboard-ui'
+import { Button } from '@/components/prestigeui/settings-ui'
+import { ThemeToggle } from '@/components/prestigeui/theme-toggle'
+import { cn } from '@/lib/utils'
 import { LlmForm } from '../components/LlmForm'
 import { QrFlow } from '../components/QrFlow'
-import { ThemeToggle } from '../components/ThemeToggle'
-import { Button, Field, Input, Wordmark } from '../components/ui'
+import { Field, Input, Wordmark } from '../components/ui'
 import type { AppState } from '../lib/api'
 import { api } from '../lib/api'
-import { cx } from '../lib/ui'
+import { useLogout } from '../lib/logout'
+import { useTheme } from '../lib/theme'
 
 const steps = ['创建飞书应用', '授权账号', '配置模型接口']
 
@@ -22,22 +26,22 @@ export function Setup({ state }: { state: AppState }) {
       version={state.version}
       right={state.user ? <LogoutButton /> : null}
     >
-      <ol className="mb-10 flex items-center justify-center gap-3 text-[13px]">
+      <ol className="mb-9 flex items-center justify-center gap-2 text-[13px] whitespace-nowrap">
         {steps.map((label, i) => (
-          <li key={label} className="flex items-center gap-3">
-            {i > 0 && <span className={cx('h-px w-6 sm:w-10', i <= step ? 'bg-accent/60' : 'bg-line-strong')} />}
-            <span className={cx('flex items-center gap-2', i === step ? 'text-text' : i < step ? 'text-muted' : 'text-faint')}>
+          <li key={label} className="flex items-center gap-2">
+            {i > 0 && <span className={cn('h-px w-6', i <= step ? 'bg-foreground/50' : 'bg-foreground/[0.14]')} />}
+            <span className={cn('flex items-center gap-2', i === step ? 'text-foreground' : i < step ? 'text-foreground/65' : 'text-foreground/50')}>
               <span
-                className={cx(
+                className={cn(
                   'grid size-6 place-items-center rounded-full border text-xs tabular-nums',
-                  i < step && 'border-accent/60 bg-accent-soft text-accent',
-                  i === step && 'border-accent text-accent shadow-[0_0_0_4px_var(--accent-soft)]',
-                  i > step && 'border-line-strong',
+                  i < step && 'border-transparent bg-foreground/[0.08]',
+                  i === step && 'border-foreground bg-foreground text-background',
+                  i > step && 'border-foreground/[0.14]',
                 )}
               >
                 {i < step ? <Check className="size-3.5" strokeWidth={2.5} /> : i + 1}
               </span>
-              <span className={cx(i !== step && 'hidden sm:inline')}>{label}</span>
+              <span className={cn(i !== step && 'hidden sm:inline')}>{label}</span>
             </span>
           </li>
         ))}
@@ -76,7 +80,7 @@ function AppStep({ onDone }: { onDone: () => void }) {
   return (
     <StepBody title="创建飞书应用" desc="使用飞书扫码，按提示创建应用。创建完成后自动进入下一步。">
       <QrFlow begin={api.beginAppFlow} onSuccess={onDone} successText="应用已创建" />
-      <button type="button" onClick={() => setManual(true)} className="mt-6 text-[13px] text-muted transition-colors hover:text-accent">
+      <button type="button" onClick={() => setManual(true)} className="mt-6 cursor-pointer text-[13px] text-foreground/65 transition-colors hover:text-foreground">
         手动填写已有应用
       </button>
     </StepBody>
@@ -103,7 +107,7 @@ function ManualAppForm({ onDone, onBack }: { onDone: () => void; onBack: () => v
       </Field>
       {save.isError && <p className="text-[13px] text-err">{save.error.message}</p>}
       <div className="flex gap-2 pt-1">
-        <Button variant="primary" type="submit" loading={save.isPending} disabled={!appId.trim() || !secret.trim()}>
+        <Button variant="primary" type="submit" busy={save.isPending} disabled={!appId.trim() || !secret.trim()}>
           保存并继续
         </Button>
         <Button variant="ghost" onClick={onBack}>
@@ -118,46 +122,39 @@ function StepBody({ title, desc, meta, children }: { title: string; desc: string
   return (
     <div className="flex flex-col items-center text-center">
       <h1 className="text-[22px] font-semibold tracking-tight">{title}</h1>
-      <p className="mt-2 max-w-md text-sm text-balance text-muted">{desc}</p>
-      {meta && <p className="mt-1 text-xs text-faint tabular-nums">{meta}</p>}
+      <p className="mt-2 max-w-md text-sm text-balance text-foreground/65">{desc}</p>
+      {meta && <p className="mt-1 text-xs text-foreground/50 tabular-nums">{meta}</p>}
       <div className="mt-8 flex w-full flex-col items-center">{children}</div>
     </div>
   )
 }
 
-export function LogoutButton({ compact }: { compact?: boolean }) {
-  const qc = useQueryClient()
-  const logout = useMutation({
-    mutationFn: api.logout,
-    // 先重新拉全局状态让界面切到登录页，再丢弃上一个用户的其余缓存
-    onSettled: async () => {
-      await qc.invalidateQueries({ queryKey: ['state'] })
-      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'state' })
-    },
-  })
+function LogoutButton() {
+  const logout = useLogout()
   return (
-    <Button variant="ghost" size="sm" onClick={() => logout.mutate()} loading={logout.isPending} title="退出登录" aria-label="退出登录">
-      {!logout.isPending && <LogOut className="size-3.5" />}
-      {!compact && '退出登录'}
+    <Button variant="ghost" onClick={() => logout.mutate()} busy={logout.isPending}>
+      <LogOut className="size-4" />
+      退出登录
     </Button>
   )
 }
 
 // 全屏居中的外框：初始化向导与登录页共用
 export function StageFrame({ children, version, right }: { children: ReactNode; version?: string; right?: ReactNode }) {
+  const { dark, setMode } = useTheme()
   return (
-    <div className="ruled flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col">
       <header className="flex h-14 items-center justify-between px-4 sm:px-6">
         <Wordmark />
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           {right}
-          <ThemeToggle />
+          <ThemeToggle theme={dark ? 'dark' : 'light'} onThemeChange={setMode} />
         </div>
       </header>
       <main className="flex flex-1 flex-col items-center justify-center px-4 py-10">
-        <div className="w-full max-w-lg">{children}</div>
+        <div className={cn('w-full max-w-lg px-5 py-9 sm:px-10', panelSurface, 'rounded-[20px]')}>{children}</div>
       </main>
-      {version && <footer className="pb-5 text-center text-xs text-faint tabular-nums">tiro {version}</footer>}
+      {version && <footer className="pb-5 text-center text-xs text-foreground/50 tabular-nums">tiro {version}</footer>}
     </div>
   )
 }

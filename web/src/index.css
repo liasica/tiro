@@ -4,68 +4,66 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* 色彩令牌：深色为基调，墨蓝底配复写纸蓝 */
+/* 色彩令牌：单色墨色表达层次，蓝色只用于链接与当前项 */
 :root,
-[data-theme='dark'] {
-  --bg: #0d1017;
-  --surface: #131722;
-  --raised: #1a1f2c;
-  --line: rgb(150 165 210 / 0.11);
-  --line-strong: rgb(150 165 210 / 0.22);
-  --text: #e7e9f0;
-  --muted: #8d94a8;
-  --faint: #5f667a;
-  --accent: #9aaaff;
-  --accent-strong: #b3c0ff;
-  --accent-soft: rgb(154 170 255 / 0.12);
-  --on-accent: #0d1017;
-  --ok: #63caa6;
-  --warn: #e3b765;
-  --err: #f08181;
-  --rule: rgb(150 165 210 / 0.045);
-  --glow: rgb(154 170 255 / 0.18);
-  --shadow: 0 24px 60px -24px rgb(0 0 0 / 0.6);
-  color-scheme: dark;
-}
-
 [data-theme='light'] {
-  --bg: #f5f6f9;
-  --surface: #ffffff;
-  --raised: #eef0f5;
-  --line: rgb(30 40 80 / 0.09);
-  --line-strong: rgb(30 40 80 / 0.18);
-  --text: #151a26;
-  --muted: #5a6275;
-  --faint: #8f96a8;
-  --accent: #3f52d6;
-  --accent-strong: #2f40b8;
-  --accent-soft: rgb(63 82 214 / 0.08);
-  --on-accent: #ffffff;
-  --ok: #1d8660;
-  --warn: #a5690f;
-  --err: #c7443f;
-  --rule: rgb(30 40 80 / 0.03);
-  --glow: rgb(63 82 214 / 0.12);
-  --shadow: 0 24px 60px -28px rgb(20 30 70 / 0.28);
+  --background: #fbfbfc;
+  --foreground: #16181d;
+  --accent: #1b70f7;
+  --accent-strong: #1259cc;
+  --accent-soft: rgb(27 112 247 / 0.08);
+  --ok: #2b7a4b;
+  --warn: #a8620f;
+  --err: #c23b33;
+
+  /* Prestige UI 各组件读取的表面与描边，弹窗渲染在 body 上，需要全局可用 */
+  --st-pop: #ffffff;
+  --st-danger: var(--err);
+  --sb-pop: var(--st-pop);
+  --sb-panel: #f4f5f6;
+  --dash-panel: #ffffff;
+  --dash-line: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --dash-line-soft: color-mix(in oklab, var(--foreground) 7%, transparent);
   color-scheme: light;
 }
 
+[data-theme='dark'] {
+  --background: #0a0a0c;
+  --foreground: #ededf0;
+  --accent: #4d8eff;
+  --accent-strong: #7aabff;
+  --accent-soft: rgb(77 142 255 / 0.13);
+  --ok: #6fcf97;
+  --warn: #f2b56b;
+  --err: #f0716a;
+
+  --st-pop: #1f1f23;
+  --sb-panel: #0f0f12;
+  --dash-panel: #151518;
+  --dash-line: rgb(255 255 255 / 0.13);
+  --dash-line-soft: rgb(255 255 255 / 0.08);
+  color-scheme: dark;
+}
+
+/* Markdown 预览使用的层次色 */
+:root {
+  --line: color-mix(in oklab, var(--foreground) 9%, transparent);
+  --line-strong: color-mix(in oklab, var(--foreground) 20%, transparent);
+  --raised: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --muted: color-mix(in oklab, var(--foreground) 65%, transparent);
+  --faint: color-mix(in oklab, var(--foreground) 50%, transparent);
+}
+
 @theme inline {
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-raised: var(--raised);
-  --color-line: var(--line);
-  --color-line-strong: var(--line-strong);
-  --color-text: var(--text);
-  --color-muted: var(--muted);
-  --color-faint: var(--faint);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
   --color-accent-soft: var(--accent-soft);
-  --color-on-accent: var(--on-accent);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-err: var(--err);
+  --color-ring: color-mix(in oklab, var(--foreground) 30%, transparent);
   --font-sans: 'Instrument Sans Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-serif: 'Instrument Serif', 'Songti SC', serif;
 }
@@ -79,23 +77,21 @@ body,
 
 body {
   margin: 0;
-  background-color: var(--bg);
-  color: var(--text);
+  background-color: var(--background);
+  color: var(--foreground);
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.6;
   font-feature-settings: 'tnum' 1;
   -webkit-font-smoothing: antialiased;
-  transition: background-color 0.2s ease;
 }
 
 ::selection {
-  background: var(--accent-soft);
-  color: var(--text);
+  background: color-mix(in oklab, var(--foreground) 16%, transparent);
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid color-mix(in oklab, var(--foreground) 40%, transparent);
   outline-offset: 2px;
 }
 
@@ -106,22 +102,6 @@ button {
   font: inherit;
   color: inherit;
 }
-}
-
-/* 速记本横线底纹，从顶部向下淡出 */
-.ruled {
-  position: relative;
-  isolation: isolate;
-}
-
-.ruled::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image: repeating-linear-gradient(to bottom, transparent 0 31px, var(--rule) 31px 32px);
-  mask-image: linear-gradient(to bottom, #000 0%, transparent 70%);
 }
 
 /* 二维码等待扫描时的扫描线 */
@@ -200,7 +180,7 @@ button {
 .md {
   font-size: 14px;
   line-height: 1.75;
-  color: var(--text);
+  color: var(--foreground);
   overflow-wrap: anywhere;
 }
 
@@ -280,7 +260,7 @@ button {
   margin-top: 0.42em;
   border: 1px solid var(--line-strong);
   border-radius: 4px;
-  background: var(--surface);
+  background: var(--dash-panel);
 }
 
 .md li.task-list-item input[type='checkbox']:checked {

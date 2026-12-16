@@ -428,7 +428,7 @@ export const api = {
   flow: (id: string) => request<FlowState>('GET', `/flows/${encodeURIComponent(id)}`),
   logout: () => request<void>('POST', '/auth/logout'),
 
-  minutes: (p: { page: number; page_size: number; status: RecordStatus | ''; scope: Scope; q?: string }) =>
+  minutes: (p: { page: number; page_size: number; status: RecordStatus | ''; scope: Scope; q?: string; start_date?: string; end_date?: string }) =>
     request<Page<MinuteRecord>>('GET', `/minutes${qs(p)}`),
   minute: (id: number) => request<MinuteDetail>('GET', `/minutes/${id}`),
   generate: (id: number) => request<void>('POST', `/minutes/${id}/generate`),

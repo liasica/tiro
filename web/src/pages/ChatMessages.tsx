@@ -3,11 +3,12 @@ import { createContext, memo, useContext, useState, type AnchorHTMLAttributes } 
 import Markdown, { type Components, type ExtraProps } from 'react-markdown'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
-import { Spinner } from '../components/ui'
+import { panelSurface } from '@/components/prestigeui/dashboard-ui'
+import { Spinner } from '@/components/prestigeui/settings-ui'
+import { cn } from '@/lib/utils'
 import type { ChatMessage, ChatResult, ChatSource, ChatStep, ChatStepKind } from '../lib/api'
 import { citeTarget, linkCites, parseCiteHref } from '../lib/chat'
 import { formatCount, formatDuration, formatMillis, formatTime, formatTokens } from '../lib/format'
-import { cx } from '../lib/ui'
 
 // 当前回答的引用来源，供 Markdown 里的角标查找
 const SourcesContext = createContext<ChatSource[]>([])
@@ -49,7 +50,7 @@ function Answer({ text, sources }: { text: string; sources: ChatSource[] }) {
 export const UserBubble = memo(function UserBubble({ text }: { text: string }) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[85%] rounded-2xl rounded-br-md border border-accent/20 bg-accent-soft px-3.5 py-2 text-sm leading-relaxed break-words whitespace-pre-wrap">
+      <div className="max-w-[85%] rounded-[18px] rounded-br-[6px] bg-foreground/[0.06] px-4 py-2.5 text-[14px] leading-relaxed dark:bg-foreground/[0.09] break-words whitespace-pre-wrap">
         {text}
       </div>
     </div>
@@ -68,7 +69,7 @@ function StepList({ steps, pending }: { steps: ChatStep[]; pending?: boolean }) 
       {steps.map((s, i) => {
         const Icon = stepIcons[s.kind] ?? Search
         return (
-          <li key={i} className="flex items-start gap-2 text-xs leading-relaxed text-faint">
+          <li key={i} className="flex items-start gap-2 text-xs leading-relaxed text-foreground/50">
             <Icon className="mt-[3px] size-3.5 shrink-0" />
             <span className="min-w-0 break-words">{s.text}</span>
           </li>
@@ -93,13 +94,13 @@ function StepsFold({ steps }: { steps: ChatStep[] }) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-faint transition-colors hover:text-muted"
+        className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-foreground/50 transition-colors hover:text-foreground/65"
       >
-        <ChevronRight className={cx('size-3.5 transition-transform duration-150', open && 'rotate-90')} />
+        <ChevronRight className={cn('size-3.5 transition-transform duration-150', open && 'rotate-90')} />
         检索过程 · {steps.length} 步
       </button>
       {open && (
-        <div className="mt-1.5 ml-1 border-l border-line pl-3">
+        <div className="mt-1.5 ml-1 border-l border-foreground/[0.08] pl-3">
           <StepList steps={steps} />
         </div>
       )}
@@ -108,7 +109,7 @@ function StepsFold({ steps }: { steps: ChatStep[] }) {
 }
 
 function ErrorBox({ text }: { text: string }) {
-  return <div className="mt-3 rounded-lg border border-err/30 bg-err/8 px-3.5 py-2.5 text-[13px] break-words text-err">{text}</div>
+  return <div className="mt-3 rounded-[10px] bg-err/8 px-3.5 py-2.5 text-[13px] break-words text-err">{text}</div>
 }
 
 function Sources({ sources, showOwner }: { sources: ChatSource[]; showOwner: boolean }) {
@@ -116,9 +117,9 @@ function Sources({ sources, showOwner }: { sources: ChatSource[]; showOwner: boo
   const link = 'text-accent hover:text-accent-strong'
   return (
     <section className="mt-5">
-      <h4 className="mb-2.5 flex items-center gap-3 text-xs text-faint">
+      <h4 className="mb-2.5 flex items-center gap-3 text-xs text-foreground/50">
         引用来源
-        <span className="h-px flex-1 bg-line" />
+        <span className="h-px flex-1 bg-foreground/[0.08]" />
       </h4>
       <ol className="space-y-3">
         {sorted.map((s) => {
@@ -131,8 +132,8 @@ function Sources({ sources, showOwner }: { sources: ChatSource[]; showOwner: boo
                 {s.index}
               </span>
               <div className="min-w-0 flex-1">
-                <div className={cx('break-words', s.title ? 'text-text' : 'text-faint')}>{s.title || '未命名妙记'}</div>
-                {meta.length > 0 && <div className="text-xs text-faint tabular-nums">{meta.join(' · ')}</div>}
+                <div className={cn('break-words', s.title ? 'text-foreground' : 'text-foreground/50')}>{s.title || '未命名妙记'}</div>
+                {meta.length > 0 && <div className="text-xs text-foreground/50 tabular-nums">{meta.join(' · ')}</div>}
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                   {s.doc_url && (
                     <a href={s.doc_url} target="_blank" rel="noreferrer" className={link}>
@@ -148,7 +149,7 @@ function Sources({ sources, showOwner }: { sources: ChatSource[]; showOwner: boo
                       href={m.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="rounded border border-line px-1 text-muted tabular-nums transition-colors hover:border-accent/50 hover:text-accent"
+                      className="rounded border border-foreground/[0.08] px-1 text-foreground/65 tabular-nums transition-colors hover:border-accent/50 hover:text-accent"
                     >
                       {m.label}
                     </a>
@@ -183,16 +184,16 @@ function ResultDoc({ result }: { result: ChatResult }) {
       href={result.url}
       target="_blank"
       rel="noreferrer"
-      className="group mt-5 flex max-w-md items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 transition-colors hover:border-accent/40 hover:bg-accent-soft"
+      className={cn('group mt-5 flex max-w-md items-center gap-3 px-3 py-2.5 transition-colors hover:border-foreground/25', panelSurface)}
     >
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
+      <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-foreground/[0.06] text-foreground/75">
         <Icon className="size-[18px]" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[11px] text-faint">{label} · 飞书文档</span>
-        <span className="block truncate text-[13px] font-medium text-text">{subject || label}</span>
+        <span className="block text-[11px] text-foreground/50">{label} · 飞书文档</span>
+        <span className="block truncate text-[13px] font-medium text-foreground">{subject || label}</span>
       </span>
-      <ArrowUpRight className="size-4 shrink-0 text-faint transition-colors group-hover:text-accent" />
+      <ArrowUpRight className="size-4 shrink-0 text-foreground/50 transition-colors group-hover:text-foreground" />
     </a>
   )
 }
@@ -207,7 +208,7 @@ function MetaLine({ message: m }: { message: ChatMessage }) {
   const state = m.result?.state === 'pending' || m.result?.state === 'failed' ? m.result.state : null
   if (parts.length === 0 && !state) return null
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-faint/80 tabular-nums">
+    <div className="mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-foreground/45 tabular-nums">
       {parts.map((p, i) => (
         <span key={i} title={p.title}>
           {i > 0 && <span className="mr-1.5">·</span>}
@@ -215,8 +216,8 @@ function MetaLine({ message: m }: { message: ChatMessage }) {
         </span>
       ))}
       {state && (
-        <span className={cx('inline-flex min-w-0 items-center gap-1', state === 'failed' && 'text-err/70')}>
-          {parts.length > 0 && <span className="mr-0.5 text-faint/80">·</span>}
+        <span className={cn('inline-flex min-w-0 items-center gap-1', state === 'failed' && 'text-err/70')}>
+          {parts.length > 0 && <span className="mr-0.5 text-foreground/45">·</span>}
           {state === 'pending' ? (
             <>
               正在整理成文档
@@ -263,7 +264,7 @@ export function LiveAnswer({ steps, text, running, error, stopped }: { steps: Ch
       )}
       {text && <Answer text={text} sources={[]} />}
       {error && <ErrorBox text={error} />}
-      {stopped && <p className="mt-3 text-xs text-faint">已停止</p>}
+      {stopped && <p className="mt-3 text-xs text-foreground/50">已停止</p>}
     </div>
   )
 }

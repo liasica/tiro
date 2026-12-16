@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from 'motion/react'
 import { CircleAlert, CircleCheck } from 'lucide-react'
 import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { EASE, popShadow } from '@/components/prestigeui/settings-ui'
+import { cn } from '@/lib/utils'
 import { ToastContext, type ToastTone } from '../lib/toast'
-import { cx } from '../lib/ui'
 
 interface Item {
   id: number
@@ -22,16 +24,22 @@ export function Toaster({ children }: { children: ReactNode }) {
   return (
     <ToastContext value={push}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex flex-col items-center gap-2 px-4" aria-live="polite">
-        {items.map((t) => (
-          <div
-            key={t.id}
-            className="anim-rise pointer-events-auto flex max-w-md items-center gap-2 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-[13px] shadow-(--shadow)"
-          >
-            {t.tone === 'ok' ? <CircleCheck className="size-4 text-ok" /> : <CircleAlert className="size-4 text-err" />}
-            <span className={cx(t.tone === 'err' && 'text-err')}>{t.message}</span>
-          </div>
-        ))}
+      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[1100] flex flex-col items-center gap-2 px-4" aria-live="polite">
+        <AnimatePresence initial={false}>
+          {items.map((t) => (
+            <motion.div
+              key={t.id}
+              layout
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0, transition: { duration: 0.28, ease: EASE } }}
+              exit={{ opacity: 0, transition: { duration: 0.14 } }}
+              className={cn('pointer-events-auto flex max-w-md items-center gap-2 rounded-[12px] bg-(--st-pop) px-3.5 py-2.5 text-[13.5px]', popShadow)}
+            >
+              {t.tone === 'ok' ? <CircleCheck className="size-4 shrink-0 text-ok" /> : <CircleAlert className="size-4 shrink-0 text-err" />}
+              <span className={cn('min-w-0 break-words', t.tone === 'err' && 'text-err')}>{t.message}</span>
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
     </ToastContext>
   )

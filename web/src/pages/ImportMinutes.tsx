@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Button, Checkbox, Spinner, thinScroll } from '@/components/prestigeui/settings-ui'
+import { cn } from '@/lib/utils'
 import { RangeFields } from '../components/RangeFields'
-import { Button, Checkbox, ErrorLine, Modal, Spinner } from '../components/ui'
+import { ErrorLine, Modal } from '../components/ui'
 import type { UnlistedMinute } from '../lib/api'
 import { api } from '../lib/api'
 import { rangePresets } from '../lib/chat'
 import { useToast } from '../lib/toast'
-import { cx } from '../lib/ui'
 
 // 每次请求导入的条数，分批提交以显示进度
 const BATCH_SIZE = 10
@@ -113,11 +114,12 @@ export function ImportMinutes({ onClose }: { onClose: () => void }) {
             {run.isPending ? '关闭' : '取消'}
           </Button>
           {items && items.length > 0 ? (
-            <Button variant="primary" loading={run.isPending} onClick={() => run.mutate(items)}>
+            <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate(items)}>
+              {run.isPending && <Spinner />}
               {run.isPending ? `正在导入 ${progress} / ${items.length}` : `导入 ${items.length} 条`}
             </Button>
           ) : (
-            <Button variant="primary" loading={searching} disabled={error !== ''} onClick={() => search(range)}>
+            <Button variant="primary" busy={searching} disabled={error !== ''} onClick={() => search(range)}>
               查找
             </Button>
           )}
@@ -134,9 +136,9 @@ export function ImportMinutes({ onClose }: { onClose: () => void }) {
           error={error}
         />
 
-        <p className="mt-4 text-[13px] text-muted tabular-nums">{summary}</p>
+        <p className="mt-4 text-[13px] text-foreground/65 tabular-nums">{summary}</p>
         {/* 高度固定，查找与改日期时弹窗不变形 */}
-        <div className="mt-2 h-[min(34dvh,260px)] overflow-y-auto rounded-lg border border-line">
+        <div className={cn('mt-2 h-[min(34dvh,260px)] overflow-y-auto rounded-[12px] border border-foreground/[0.09]', thinScroll)}>
           {searching && (
             <div className="grid h-full place-items-center">
               <Spinner />
@@ -148,18 +150,18 @@ export function ImportMinutes({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {items?.map((m) => (
-            <div key={m.minute_token} className="flex items-baseline justify-between gap-4 border-b border-line px-3 py-2">
-              <span className={cx('truncate text-sm', !m.title && 'text-faint')}>{m.title || m.minute_token}</span>
-              <span className="shrink-0 text-xs text-faint tabular-nums">{m.started_at}</span>
+            <div key={m.minute_token} className="flex items-baseline justify-between gap-4 border-b border-foreground/[0.06] px-3.5 py-2">
+              <span className={cn('truncate text-[13.5px]', !m.title && 'text-foreground/50')}>{m.title || m.minute_token}</span>
+              <span className="shrink-0 text-xs text-foreground/50 tabular-nums">{m.started_at}</span>
             </div>
           ))}
         </div>
 
         <label className="mt-4 flex cursor-pointer items-start gap-2.5">
-          <Checkbox checked={generate} onChange={() => setGenerate((v) => !v)} className="mt-0.5" />
+          <Checkbox label="导入后生成纪要" checked={generate} onChange={setGenerate} />
           <span>
-            <span className="block text-sm">导入后生成纪要</span>
-            <span className="block text-xs text-faint">每条妙记生成一篇飞书文档并私聊通知；不勾选时标为已跳过，可在列表里逐条生成</span>
+            <span className="block text-[13.5px] leading-[18px] font-medium">导入后生成纪要</span>
+            <span className="mt-1 block text-[12.5px] text-foreground/55">每条妙记生成一篇飞书文档并私聊通知；不勾选时标为已跳过，可在列表里逐条生成</span>
           </span>
         </label>
       </fieldset>

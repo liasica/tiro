@@ -23,4 +23,9 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
   },
+  {
+    // 取自 Prestige UI 的组件，组件与样式常量写在同一个文件里
+    files: ['src/components/prestigeui/**'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
 )

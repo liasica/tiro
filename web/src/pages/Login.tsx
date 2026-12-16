@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
+import { Button, Spinner } from '@/components/prestigeui/settings-ui'
 import { QrFlow } from '../components/QrFlow'
-import { Button, Spinner } from '../components/ui'
 import type { AppState } from '../lib/api'
 import { api } from '../lib/api'
 import { StageFrame } from './Setup'
@@ -32,7 +32,7 @@ export function Login({ state }: { state: AppState }) {
   if (auto) {
     return (
       <StageFrame version={state.version}>
-        <div className="flex flex-col items-center gap-3 text-sm text-muted">
+        <div className="flex flex-col items-center gap-3 text-sm text-foreground/65">
           <Spinner />
           正在登录
         </div>
@@ -44,7 +44,7 @@ export function Login({ state }: { state: AppState }) {
     <StageFrame version={state.version}>
       <div className="anim-rise flex flex-col items-center text-center">
         <h1 className="text-[22px] font-semibold tracking-tight">登录</h1>
-        <p className="mt-2 text-sm text-muted">使用飞书扫码授权，授权后自动登录。</p>
+        <p className="mt-2 text-sm text-foreground/65">使用飞书扫码授权，授权后自动登录。</p>
         {error && <p className="mt-4 max-w-sm text-[13px] text-err">{error}</p>}
         {inFeishu && (
           <Button variant="primary" className="mt-4" onClick={() => location.assign(feishuLoginURL())}>

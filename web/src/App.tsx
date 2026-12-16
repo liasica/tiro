@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { Button, Spinner, Wordmark } from './components/ui'
+import { Button, Spinner } from '@/components/prestigeui/settings-ui'
+import { Wordmark } from './components/ui'
 import { api, setUnauthorizedHandler } from './lib/api'
 import { Login } from './pages/Login'
 import { Setup } from './pages/Setup'
@@ -32,7 +33,7 @@ export function App() {
         <div className="flex flex-col items-center gap-4 text-center">
           <Wordmark size="lg" />
           <p className="text-sm text-err">{state.error.message}</p>
-          <Button onClick={() => state.refetch()} loading={state.isFetching}>
+          <Button onClick={() => state.refetch()} busy={state.isFetching}>
             重新加载
           </Button>
         </div>

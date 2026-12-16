@@ -1,14 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, Copy, ExternalLink, Pencil, Plug, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { ArrowUp, Check, Copy, ExternalLink, Pencil, Plug, Plus, RefreshCw, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { Badge, Button, Checkbox, Segmented, Select, SettingsRow, SettingsSection, Spinner, thinScroll, type SelectOption } from '@/components/prestigeui/settings-ui'
+import { StatusBadge } from '@/components/prestigeui/table-ui'
+import { cn } from '@/lib/utils'
 import { LlmTestResultBox } from '../components/LlmForm'
-import { Select, type SelectOption } from '../components/Select'
-import { Button, Checkbox, ErrorLine, Field, Input, LinkButton, Modal, NumberInput, PageHeader, Segmented, Spinner, Textarea } from '../components/ui'
+import { ConfirmModal, ErrorLine, Field, Input, LinkButton, Modal, NumberInput, PageHeader, Textarea } from '../components/ui'
 import type { LlmApi, LlmTestResult, ModelRoute, ProviderInput, ProviderSetting, RouteStrategy, RouteTarget, Settings, SettingsPatch } from '../lib/api'
 import { api } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { useToast } from '../lib/toast'
-import { atLeast, cx } from '../lib/ui'
+import { atLeast } from '../lib/ui'
 
 // 设置页（仅管理员）：每个分区单独保存
 export function SettingsPage() {
@@ -23,63 +25,55 @@ export function SettingsPage() {
   }
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[860px]">
       <PageHeader title="设置" />
-      {q.isPending && <Spinner className="mx-auto mt-16" />}
+      {q.isPending && <Spinner className="mx-auto mt-16 block text-foreground/50" />}
       {q.isError && <ErrorLine error={q.error} onRetry={() => q.refetch()} />}
       {q.data && (
-        <div className="divide-y divide-line border-y border-line">
-          <Section title="模型接口" desc="OpenAI 格式的模型接口，勾选的模型供纪要与对话选用。">
-            <ProvidersForm settings={q.data} onSaved={saved} />
-          </Section>
-          <Section title="纪要模型" desc="生成纪要使用的模型。">
-            <SummaryModelForm settings={q.data} onSaved={saved} />
-          </Section>
-          <Section title="对话模型" desc="对话可选的模型，未添加时使用纪要模型。">
-            <ChatModelsForm settings={q.data} onSaved={saved} />
-          </Section>
-          <Section title="运行参数">
-            <RuntimeForm settings={q.data} onSaved={saved} />
-          </Section>
-          <Section title="术语表" desc="纪要按术语表纠正专有名词的转写错误。">
-            <GlossaryForm settings={q.data} onSaved={saved} />
-          </Section>
-          <Section title="纪要提示词" desc="交给模型的完整提示词。">
-            <PromptForm settings={q.data} onSaved={saved} />
-          </Section>
-          <Section title="飞书应用">
-            <dl className="space-y-3 text-sm">
-              <div className="flex items-center gap-4">
-                <dt className="w-24 shrink-0 text-[13px] text-muted">App ID</dt>
-                <dd className="tabular-nums select-all">{q.data.feishu.app_id || '—'}</dd>
-              </div>
-              <div className="flex items-center gap-4">
-                <dt className="w-24 shrink-0 text-[13px] text-muted">App Secret</dt>
-                <dd className={q.data.feishu.app_secret_set ? 'text-ok' : 'text-err'}>{q.data.feishu.app_secret_set ? '已保存' : '未保存'}</dd>
-              </div>
-            </dl>
-          </Section>
-          <Section title="机器人菜单" desc="在机器人私聊里点击菜单打开纪要页，飞书内打开时自动登录。">
-            <MenuGuide appId={q.data.feishu.app_id} />
-          </Section>
-          <Section title="机器人对话" desc="在飞书里私聊机器人提问，按妙记内容回答。">
-            <BotGuide bot={q.data.bot} appId={q.data.feishu.app_id} />
-          </Section>
+        <div className="mt-7 flex flex-col gap-10">
+          <ProvidersForm settings={q.data} onSaved={saved} />
+          <SummaryModelForm settings={q.data} onSaved={saved} />
+          <ChatModelsForm settings={q.data} onSaved={saved} />
+          <RuntimeForm settings={q.data} onSaved={saved} />
+          <GlossaryForm settings={q.data} onSaved={saved} />
+          <PromptForm settings={q.data} onSaved={saved} />
+          <AppInfo feishu={q.data.feishu} />
+          <MenuGuide appId={q.data.feishu.app_id} />
+          <BotGuide bot={q.data.bot} appId={q.data.feishu.app_id} />
         </div>
       )}
     </div>
   )
 }
 
-function Section({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
+function AppInfo({ feishu }: { feishu: Settings['feishu'] }) {
   return (
-    <section className="grid gap-4 py-8 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
-      <div>
-        <h2 className="text-[15px] font-semibold">{title}</h2>
-        {desc && <p className="mt-1 text-[13px] leading-relaxed text-muted">{desc}</p>}
-      </div>
-      <div className="max-w-2xl">{children}</div>
-    </section>
+    <SettingsSection title="飞书应用">
+      <InfoRow label="App ID">
+        <span className="break-all tabular-nums select-all">{feishu.app_id || '—'}</span>
+      </InfoRow>
+      <InfoRow label="App Secret">
+        {feishu.app_secret_set ? (
+          <StatusBadge tone="success" icon={<Check strokeWidth={2.5} />}>
+            已保存
+          </StatusBadge>
+        ) : (
+          <StatusBadge tone="danger" icon={<TriangleAlert />}>
+            未保存
+          </StatusBadge>
+        )}
+      </InfoRow>
+    </SettingsSection>
+  )
+}
+
+// 只读信息的一行：左侧名称，右侧内容
+function InfoRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-6">
+      <span className="w-28 shrink-0 text-[14px] font-medium">{label}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-2 text-[14px]">{children}</div>
+    </div>
   )
 }
 
@@ -87,16 +81,15 @@ function useSave(onSaved: (s: Settings) => void) {
   return useMutation({ mutationFn: (p: SettingsPatch) => atLeast(api.updateSettings(p)), onSuccess: onSaved })
 }
 
-function SaveRow({ pending, disabled, error, extra }: { pending: boolean; disabled?: boolean; error?: Error | null; extra?: ReactNode }) {
+// 分区底部的保存栏：左侧是出错原因，右侧是保存与附加操作
+function SaveRow({ pending, disabled, error, extra, onSave }: { pending: boolean; disabled?: boolean; error?: Error | null; extra?: ReactNode; onSave?: () => void }) {
   return (
-    <div className="space-y-2 pt-1">
-      {error && <p className="text-[13px] text-err">{error.message}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="primary" type="submit" loading={pending} disabled={disabled}>
-          保存
-        </Button>
-        {extra}
-      </div>
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {error && <p className="mr-auto min-w-0 text-[13px] break-words text-err">{error.message}</p>}
+      {extra}
+      <Button variant="primary" size="sm" type={onSave ? 'button' : 'submit'} onClick={onSave} busy={pending} disabled={disabled}>
+        保存
+      </Button>
     </div>
   )
 }
@@ -136,22 +129,21 @@ function RuntimeForm({ settings, onSaved }: { settings: Settings; onSaved: (s: S
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="检查间隔" htmlFor="rt-interval" hint="单位：秒">
+    <form onSubmit={onSubmit}>
+      <SettingsSection title="运行参数" footer={<SaveRow pending={save.isPending} disabled={!valid || !dirty} error={save.error} />}>
+        <SettingsRow label="检查间隔" description="每隔多少秒检查一次新妙记" htmlFor="rt-interval">
           <NumberInput id="rt-interval" min={30} max={86400} step={30} value={interval} onChange={setPollInterval} />
-        </Field>
-        <Field label="同时生成条数" htmlFor="rt-concurrency" hint={`1 至 ${MAX_CONCURRENCY}，超出的纪要排队等待`}>
+        </SettingsRow>
+        <SettingsRow label="同时生成条数" description={`1 至 ${MAX_CONCURRENCY}，超出的纪要排队等待`} htmlFor="rt-concurrency">
           <NumberInput id="rt-concurrency" min={1} max={MAX_CONCURRENCY} value={concurrency} onChange={setConcurrency} />
-        </Field>
-        <Field label="逐字稿最短字数" htmlFor="rt-min" hint="少于该字数的妙记跳过">
+        </SettingsRow>
+        <SettingsRow label="逐字稿最短字数" description="少于该字数的妙记跳过" htmlFor="rt-min">
           <NumberInput id="rt-min" min={0} max={100000} step={50} value={minChars} onChange={setMinChars} />
-        </Field>
-        <Field label="云空间文件夹" htmlFor="rt-folder" hint="纪要文档创建在每位成员云空间的该文件夹下">
+        </SettingsRow>
+        <SettingsRow label="云空间文件夹" description="纪要文档创建在每位成员云空间的该文件夹下" htmlFor="rt-folder">
           <Input id="rt-folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
-        </Field>
-      </div>
-      <SaveRow pending={save.isPending} disabled={!valid || !dirty} error={save.error} />
+        </SettingsRow>
+      </SettingsSection>
     </form>
   )
 }
@@ -165,56 +157,69 @@ function GlossaryForm({ settings, onSaved }: { settings: Settings; onSaved: (s: 
     if (dirty) save.mutate({ glossary: text })
   }
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      <Field label="术语" htmlFor="glossary" hint="每行一条，写正确写法与常见的误转写，例如：Kubernetes：酷伯内提斯、库伯内特斯">
-        <Textarea id="glossary" rows={8} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
-      </Field>
-      <SaveRow pending={save.isPending} disabled={!dirty} error={save.error} />
+    <form onSubmit={onSubmit}>
+      <SettingsSection
+        title="术语表"
+        description="纪要按术语表纠正专有名词的转写错误。"
+        footer={<SaveRow pending={save.isPending} disabled={!dirty} error={save.error} />}
+      >
+        <SettingsRow stack label="术语" description="每行一条，写正确写法与常见的误转写，例如：Kubernetes：酷伯内提斯、库伯内特斯" htmlFor="glossary">
+          <Textarea id="glossary" rows={8} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
+        </SettingsRow>
+      </SettingsSection>
     </form>
   )
 }
 
 function PromptForm({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
   const [text, setText] = useState(settings.prompt)
+  const [resetting, setResetting] = useState(false)
   const save = useMutation({
     mutationFn: (p: SettingsPatch) => atLeast(api.updateSettings(p)),
     onSuccess: (s) => {
       setText(s.prompt)
       onSaved(s)
     },
+    onSettled: () => setResetting(false),
   })
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim() && text !== settings.prompt) save.mutate({ prompt: text })
   }
-  const reset = () => {
-    if (window.confirm('恢复默认提示词？当前内容将被覆盖。')) save.mutate({ prompt: '' })
-  }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <label htmlFor="prompt" className="text-[13px] font-medium text-muted">
-            提示词
-          </label>
-          <span className="text-xs text-faint">{settings.prompt_is_default ? '默认' : '已自定义'}</span>
-        </div>
-        <Textarea id="prompt" rows={18} value={text} onChange={(e) => setText(e.target.value)} className="text-[13px]" spellCheck={false} />
-      </div>
-      <SaveRow
-        pending={save.isPending}
-        disabled={!text.trim() || text === settings.prompt}
-        error={save.error}
-        extra={
-          !settings.prompt_is_default && (
-            <Button variant="ghost" onClick={reset} disabled={save.isPending}>
-              恢复默认
-            </Button>
-          )
-        }
-      />
-    </form>
+    <>
+      <form onSubmit={onSubmit}>
+        <SettingsSection
+          title="纪要提示词"
+          description="交给模型的完整提示词。"
+          action={<Badge>{settings.prompt_is_default ? '默认' : '已自定义'}</Badge>}
+          footer={
+            <SaveRow
+              pending={save.isPending}
+              disabled={!text.trim() || text === settings.prompt}
+              error={save.error}
+              extra={
+                !settings.prompt_is_default && (
+                  <Button variant="ghost" size="sm" onClick={() => setResetting(true)} disabled={save.isPending}>
+                    恢复默认
+                  </Button>
+                )
+              }
+            />
+          }
+        >
+          <div className="p-5">
+            <Textarea aria-label="提示词" rows={18} value={text} onChange={(e) => setText(e.target.value)} className="text-[13px]" spellCheck={false} />
+          </div>
+        </SettingsSection>
+      </form>
+      {resetting && (
+        <ConfirmModal title="恢复默认提示词" confirmText="恢复默认" busy={save.isPending} onConfirm={() => save.mutate({ prompt: '' })} onClose={() => setResetting(false)}>
+          当前的提示词会被默认提示词覆盖。
+        </ConfirmModal>
+      )}
+    </>
   )
 }
 
@@ -334,71 +339,79 @@ function ProvidersForm({ settings, onSaved }: { settings: Settings; onSaved: (s:
 
   return (
     <>
-      <div className="space-y-4">
-        {providers.length > 0 && (
-          <ul className="space-y-2">
-            {providers.map((p) => (
-              <ProviderCard
-                key={p.id}
-                draft={p}
-                onEdit={() => setEditing({ draft: p, isNew: false })}
-                onRemove={() => setProviders((list) => list.filter((x) => x.id !== p.id))}
-              />
-            ))}
-          </ul>
-        )}
-
-        <Button onClick={add}>
-          <Plus className="size-4" />
-          添加接口
-        </Button>
-
-        {save.isError && <p className="text-[13px] text-err">{save.error.message}</p>}
-        <div className="pt-1">
-          <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty}>
-            保存
+      <SettingsSection
+        title="模型接口"
+        description="OpenAI 格式的模型接口，勾选的模型供纪要与对话选用。"
+        action={
+          <Button size="sm" onClick={add}>
+            <Plus className="size-3.5" />
+            添加接口
           </Button>
-        </div>
-      </div>
+        }
+        footer={<SaveRow pending={save.isPending} disabled={!dirty} error={save.error} onSave={() => save.mutate()} />}
+      >
+        {providers.length === 0 && <EmptyRow>还没有模型接口</EmptyRow>}
+        {providers.map((p) => (
+          <ProviderCard
+            key={p.id}
+            draft={p}
+            onEdit={() => setEditing({ draft: p, isNew: false })}
+            onRemove={() => setProviders((list) => list.filter((x) => x.id !== p.id))}
+          />
+        ))}
+      </SettingsSection>
       {editing && <ProviderEditor draft={editing.draft} isNew={editing.isNew} onSubmit={commit} onClose={() => setEditing(null)} />}
     </>
   )
 }
 
+function EmptyRow({ children }: { children: ReactNode }) {
+  return <p className="px-5 py-6 text-center text-[13.5px] text-foreground/55">{children}</p>
+}
+
+// 列表里的一项：名称与说明在左，编辑、删除在右，下方是用到的模型
+function ItemRow({ title, badge, meta, tags, onEdit, onRemove }: { title: string; badge?: ReactNode; meta?: ReactNode; tags: ReactNode; onEdit: () => void; onRemove: () => void }) {
+  return (
+    <div className="px-5 py-4">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 text-[14px] font-medium break-all">{title}</span>
+            {badge}
+          </div>
+          {meta && <div className="mt-0.5 text-[12.5px] break-all text-foreground/55">{meta}</div>}
+        </div>
+        <div className="-mr-2 flex shrink-0 items-center">
+          <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`编辑 ${title}`} title="编辑" className="px-2">
+            <Pencil className="size-3.5" />
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onRemove} aria-label={`删除 ${title}`} title="删除" className="px-2 hover:text-err">
+            <Trash2 className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+      <div className="mt-2.5 flex flex-wrap gap-1.5">{tags}</div>
+    </div>
+  )
+}
+
+function Tag({ children }: { children: ReactNode }) {
+  return <span className="max-w-full rounded-[6px] bg-foreground/[0.06] px-2 py-0.5 text-[12px] break-all text-foreground/75">{children}</span>
+}
+
 function ProviderCard({ draft: d, onEdit, onRemove }: { draft: ProviderDraft; onEdit: () => void; onRemove: () => void }) {
   const key = d.api_key ? '密钥已填写' : keyKept(d) ? '密钥已保存' : '未设置密钥'
   return (
-    <li className="rounded-lg border border-line bg-surface px-3.5 py-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-baseline gap-2">
-            <span className="min-w-0 text-sm font-medium break-all">{providerLabel(d)}</span>
-            {!d.saved && <span className="shrink-0 text-[11px] text-faint">未保存</span>}
-          </div>
-          <div className="mt-0.5 text-xs break-all text-faint">
-            {d.base_url} · {apiLabels[d.api]}
-          </div>
-          <div className={cx('mt-0.5 text-xs', key === '未设置密钥' ? 'text-faint' : 'text-ok')}>{key}</div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button size="sm" variant="ghost" onClick={onEdit} aria-label="编辑" title="编辑">
-            <Pencil className="size-3.5" />
-            <span className="hidden sm:inline">编辑</span>
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onRemove} aria-label="删除" title="删除" className="hover:text-err">
-            <Trash2 className="size-3.5" />
-            <span className="hidden sm:inline">删除</span>
-          </Button>
-        </div>
-      </div>
-      <div className="mt-2.5 flex flex-wrap gap-1">
-        {d.models.map((m) => (
-          <span key={m} className="max-w-full rounded-md border border-line bg-raised px-1.5 py-px text-xs break-all text-muted">
-            {m}
-          </span>
-        ))}
-      </div>
-    </li>
+    <ItemRow
+      title={providerLabel(d)}
+      badge={!d.saved && <Badge>未保存</Badge>}
+      meta={`${d.base_url} · ${apiLabels[d.api]} · ${key}`}
+      tags={d.models.map((m) => (
+        <Tag key={m}>{m}</Tag>
+      ))}
+      onEdit={onEdit}
+      onRemove={onRemove}
+    />
   )
 }
 
@@ -488,6 +501,7 @@ function ProviderEditor({ draft, isNew, onSubmit, onClose }: { draft: ProviderDr
         <Field label="接口格式" htmlFor="cp-api" hint="OpenAI 官方接口选 Responses">
           <Select
             id="cp-api"
+            label="接口格式"
             value={apiFormat}
             options={apiOptions}
             onChange={(v) => {
@@ -511,8 +525,8 @@ function ProviderEditor({ draft, isNew, onSubmit, onClose }: { draft: ProviderDr
             spellCheck={false}
           />
         </Field>
-        <Button onClick={() => load.mutate()} loading={load.isPending} disabled={url === ''}>
-          {!load.isPending && <RefreshCw className="size-4" />}
+        <Button onClick={() => load.mutate()} busy={load.isPending} disabled={url === ''}>
+          <RefreshCw className="size-4" />
           获取模型列表
         </Button>
 
@@ -520,20 +534,20 @@ function ProviderEditor({ draft, isNew, onSubmit, onClose }: { draft: ProviderDr
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[13px] font-medium text-muted">模型</span>
-            <span className="text-xs text-faint tabular-nums">已选 {selected.length} 个</span>
+            <span className="text-[13px] font-medium">模型</span>
+            <span className="text-[12.5px] text-foreground/55 tabular-nums">已选 {selected.length} 个</span>
           </div>
           {fetched !== null && <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="按模型名过滤" spellCheck={false} />}
           {rows.length > 0 && (
-            <div className="max-h-64 overflow-y-auto rounded-lg border border-line">
+            <div className={cn('max-h-64 overflow-y-auto rounded-[12px] border border-foreground/[0.09]', thinScroll)}>
               {visible.map((r) => (
-                <label key={r.id} className="flex cursor-pointer items-center gap-3 border-b border-line px-3 py-2 last:border-0 hover:bg-raised/60">
-                  <Checkbox checked={selected.includes(r.id)} onChange={() => toggle(r.id)} />
+                <label key={r.id} className="flex cursor-pointer items-center gap-3 border-b border-foreground/[0.08] px-3 py-2 last:border-0 hover:bg-foreground/[0.04]">
+                  <Checkbox label={r.id} checked={selected.includes(r.id)} onChange={() => toggle(r.id)} />
                   <span className="min-w-0 flex-1 text-sm break-all">{r.id}</span>
-                  {r.owned_by && <span className="max-w-[40%] shrink-0 truncate text-xs text-faint">{r.owned_by}</span>}
+                  {r.owned_by && <span className="max-w-[40%] shrink-0 truncate text-xs text-foreground/50">{r.owned_by}</span>}
                 </label>
               ))}
-              {visible.length === 0 && <p className="py-6 text-center text-[13px] text-muted">没有符合条件的模型</p>}
+              {visible.length === 0 && <p className="py-6 text-center text-[13px] text-foreground/65">没有符合条件的模型</p>}
             </div>
           )}
           <div className="flex gap-2">
@@ -581,8 +595,8 @@ function TargetLabel({ providers, target: t }: { providers: ProviderSetting[]; t
   const p = providers.find((x) => x.id === t.provider_id)
   return (
     <>
-      <span className="text-text">{t.model}</span>
-      <span className="ml-1.5 text-faint">{p && p.models.includes(t.model) ? providerLabel(p) : '已不可用'}</span>
+      <span className="text-foreground">{t.model}</span>
+      <span className="ml-1.5 text-foreground/50">{p && p.models.includes(t.model) ? providerLabel(p) : '已不可用'}</span>
     </>
   )
 }
@@ -621,15 +635,15 @@ function RouteFields({ route, providers, onChange }: { route: ModelRoute; provid
   }
 
   if (options.length === 0 && route.targets.length === 0) {
-    return <p className="rounded-lg border border-dashed border-line-strong px-3.5 py-3 text-[13px] text-muted">先在「模型接口」中添加接口并勾选模型</p>
+    return <p className="text-[13.5px] text-foreground/55">先在「模型接口」中添加接口并勾选模型</p>
   }
 
   return (
     <div className="space-y-3">
       {multi && (
         <div className="space-y-1.5">
-          <Segmented value={route.strategy} options={strategyOptions} onChange={(v) => onChange({ ...route, strategy: v })} />
-          <p className="text-xs text-faint">{strategyHints[route.strategy]}</p>
+          <Segmented label="分配方式" value={route.strategy} options={strategyOptions} onChange={(v) => onChange({ ...route, strategy: v })} />
+          <p className="text-[12.5px] text-foreground/55">{strategyHints[route.strategy]}</p>
         </div>
       )}
       {route.targets.length > 0 && (
@@ -638,8 +652,9 @@ function RouteFields({ route, providers, onChange }: { route: ModelRoute; provid
             const key = targetKey(t)
             return (
               <li key={key} className="flex items-center gap-2">
-                {multi && route.strategy === 'failover' && <span className="w-4 shrink-0 text-center text-xs text-faint tabular-nums">{i + 1}</span>}
+                {multi && route.strategy === 'failover' && <span className="w-4 shrink-0 text-center text-xs text-foreground/50 tabular-nums">{i + 1}</span>}
                 <Select
+                  label="模型"
                   value={key}
                   options={[
                     ...(options.some((o) => o.key === key) ? [] : [{ value: key, label: t.model, detail: '已不可用' }]),
@@ -649,17 +664,16 @@ function RouteFields({ route, providers, onChange }: { route: ModelRoute; provid
                     const o = options.find((x) => x.key === v)
                     if (o) update(i, { ...t, provider_id: o.provider_id, model: o.model })
                   }}
-                  aria-label="模型"
-                  className="flex-1"
+                  className="min-w-0 flex-1"
                 />
                 {multi && route.strategy === 'balance' && (
-                  <label className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-faint">
+                  <label className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-foreground/50">
                     权重
                     <NumberInput min={1} max={100} value={t.weight ? String(t.weight) : ''} onChange={(v) => update(i, { ...t, weight: Number(v) })} className="w-20" />
                   </label>
                 )}
                 {multi && route.strategy === 'failover' && (
-                  <Button size="sm" variant="ghost" onClick={() => moveUp(i)} disabled={i === 0} aria-label="上移" title="上移">
+                  <Button size="sm" variant="ghost" onClick={() => moveUp(i)} disabled={i === 0} aria-label="上移" title="上移" className="px-2">
                     <ArrowUp className="size-3.5" />
                   </Button>
                 )}
@@ -669,7 +683,7 @@ function RouteFields({ route, providers, onChange }: { route: ModelRoute; provid
                   onClick={() => setTargets(route.targets.filter((_, j) => j !== i))}
                   aria-label="移除"
                   title="移除"
-                  className="hover:text-err"
+                  className="px-2 hover:text-err"
                 >
                   <X className="size-3.5" />
                 </Button>
@@ -678,8 +692,8 @@ function RouteFields({ route, providers, onChange }: { route: ModelRoute; provid
           })}
         </ul>
       )}
-      <Button onClick={() => next && setTargets([...route.targets, { provider_id: next.provider_id, model: next.model, weight: 1 }])} disabled={!next}>
-        <Plus className="size-4" />
+      <Button size="sm" onClick={() => next && setTargets([...route.targets, { provider_id: next.provider_id, model: next.model, weight: 1 }])} disabled={!next}>
+        <Plus className="size-3.5" />
         添加模型
       </Button>
     </div>
@@ -715,31 +729,36 @@ function SummaryModelForm({ settings, onSaved }: { settings: Settings; onSaved: 
   const tested = route.targets.filter((t) => results[targetKey(t)])
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      <RouteFields route={route} providers={settings.providers} onChange={setRoute} />
-      {tested.length > 0 && (
-        <div className="space-y-2">
+    <form onSubmit={onSubmit}>
+      <SettingsSection
+        title="纪要模型"
+        description="生成纪要使用的模型。"
+        footer={
+          <SaveRow
+            pending={save.isPending}
+            disabled={!routeValid(route) || !dirty}
+            error={save.error}
+            extra={
+              <Button size="sm" onClick={() => test.mutate()} busy={test.isPending} disabled={route.targets.length === 0}>
+                <Plug className="size-3.5" />
+                测试连接
+              </Button>
+            }
+          />
+        }
+      >
+        <div className="space-y-4 p-5">
+          <RouteFields route={route} providers={settings.providers} onChange={setRoute} />
           {tested.map((t) => (
             <div key={targetKey(t)} className="space-y-1">
-              <p className="text-xs break-all">
+              <p className="text-[12.5px] break-all">
                 <TargetLabel providers={settings.providers} target={t} />
               </p>
               <LlmTestResultBox result={results[targetKey(t)]} />
             </div>
           ))}
         </div>
-      )}
-      <SaveRow
-        pending={save.isPending}
-        disabled={!routeValid(route) || !dirty}
-        error={save.error}
-        extra={
-          <Button onClick={() => test.mutate()} loading={test.isPending} disabled={route.targets.length === 0}>
-            {!test.isPending && <Plug className="size-4" />}
-            测试连接
-          </Button>
-        }
-      />
+      </SettingsSection>
     </form>
   )
 }
@@ -774,41 +793,33 @@ function ChatModelsForm({ settings, onSaved }: { settings: Settings; onSaved: (s
 
   return (
     <>
-      <div className="space-y-4">
-        {models.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-line-strong px-3.5 py-3 text-[13px] text-muted">未添加时使用纪要模型</p>
-        ) : (
-          <ul className="space-y-2">
-            {models.map((m) => (
-              <ChatModelCard
-                key={m.id}
-                route={m}
-                providers={settings.providers}
-                onEdit={() => setEditing({ route: m, isNew: false })}
-                onRemove={() => setModels((list) => list.filter((x) => x.id !== m.id))}
-              />
-            ))}
-          </ul>
-        )}
-
-        <Button onClick={add}>
-          <Plus className="size-4" />
-          添加模型
-        </Button>
-
-        {models.length > 0 && (
-          <Field label="默认模型" htmlFor="chat-default">
-            <Select id="chat-default" value={effectiveDefault} options={models.map((m) => ({ value: m.id, label: routeName(m) }))} onChange={setDefaultId} />
-          </Field>
-        )}
-
-        {save.isError && <p className="text-[13px] text-err">{save.error.message}</p>}
-        <div className="pt-1">
-          <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty}>
-            保存
+      <SettingsSection
+        title="对话模型"
+        description="对话可选的模型。"
+        action={
+          <Button size="sm" onClick={add}>
+            <Plus className="size-3.5" />
+            添加模型
           </Button>
-        </div>
-      </div>
+        }
+        footer={<SaveRow pending={save.isPending} disabled={!dirty} error={save.error} onSave={() => save.mutate()} />}
+      >
+        {models.length === 0 && <EmptyRow>未添加时使用纪要模型</EmptyRow>}
+        {models.map((m) => (
+          <ChatModelCard
+            key={m.id}
+            route={m}
+            providers={settings.providers}
+            onEdit={() => setEditing({ route: m, isNew: false })}
+            onRemove={() => setModels((list) => list.filter((x) => x.id !== m.id))}
+          />
+        ))}
+        {models.length > 0 && (
+          <SettingsRow label="默认模型" description="网页提问时预先选中，机器人固定使用" htmlFor="chat-default">
+            <Select id="chat-default" label="默认模型" value={effectiveDefault} options={models.map((m) => ({ value: m.id, label: routeName(m) }))} onChange={setDefaultId} />
+          </SettingsRow>
+        )}
+      </SettingsSection>
       {editing && (
         <ChatModelEditor route={editing.route} isNew={editing.isNew} providers={settings.providers} onSubmit={commit} onClose={() => setEditing(null)} />
       )}
@@ -819,32 +830,18 @@ function ChatModelsForm({ settings, onSaved }: { settings: Settings; onSaved: (s
 function ChatModelCard({ route, providers, onEdit, onRemove }: { route: ModelRoute; providers: ProviderSetting[]; onEdit: () => void; onRemove: () => void }) {
   const multi = route.targets.length > 1
   return (
-    <li className="rounded-lg border border-line bg-surface px-3.5 py-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium break-all">{routeName(route)}</div>
-          {multi && <div className="mt-0.5 text-xs text-faint">{strategyLabels[route.strategy]}</div>}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button size="sm" variant="ghost" onClick={onEdit} aria-label="编辑" title="编辑">
-            <Pencil className="size-3.5" />
-            <span className="hidden sm:inline">编辑</span>
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onRemove} aria-label="删除" title="删除" className="hover:text-err">
-            <Trash2 className="size-3.5" />
-            <span className="hidden sm:inline">删除</span>
-          </Button>
-        </div>
-      </div>
-      <div className="mt-2.5 flex flex-wrap gap-1">
-        {route.targets.map((t) => (
-          <span key={targetKey(t)} className="max-w-full rounded-md border border-line bg-raised px-1.5 py-px text-xs break-all">
-            <TargetLabel providers={providers} target={t} />
-            {multi && route.strategy === 'balance' && <span className="ml-1.5 text-faint">权重 {t.weight}</span>}
-          </span>
-        ))}
-      </div>
-    </li>
+    <ItemRow
+      title={routeName(route)}
+      badge={multi && <Badge>{strategyLabels[route.strategy]}</Badge>}
+      tags={route.targets.map((t) => (
+        <Tag key={targetKey(t)}>
+          <TargetLabel providers={providers} target={t} />
+          {multi && route.strategy === 'balance' && <span className="ml-1.5 text-foreground/50">权重 {t.weight}</span>}
+        </Tag>
+      ))}
+      onEdit={onEdit}
+      onRemove={onRemove}
+    />
   )
 }
 
@@ -895,7 +892,7 @@ function ChatModelEditor({
           />
         </Field>
         <div className="space-y-1.5">
-          <span className="text-[13px] font-medium text-muted">模型</span>
+          <span className="block text-[13px] font-medium">模型</span>
           <RouteFields route={draft} providers={providers} onChange={setDraft} />
         </div>
       </div>
@@ -914,21 +911,32 @@ function ConsoleLink({ appId, children }: { appId: string; children: ReactNode }
 }
 
 function Code({ children }: { children: ReactNode }) {
-  return <code className="rounded bg-raised px-1 py-0.5 text-xs text-text">{children}</code>
+  return <code className="rounded-[5px] bg-foreground/[0.06] px-1 py-0.5 text-xs text-foreground">{children}</code>
 }
+
+const stepsClass = 'list-decimal space-y-1.5 pl-5 text-[13.5px] leading-relaxed text-foreground/65 marker:text-foreground/40'
 
 function BotGuide({ bot, appId }: { bot: Settings['bot']; appId: string }) {
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span className={cx('inline-flex items-center gap-1.5', bot.connected ? 'text-ok' : 'text-warn')}>
-          <span className="size-1.5 rounded-full bg-current" />
-          {bot.connected ? '已连接' : '未连接'}
-        </span>
-        {bot.connected && bot.connected_at && <span className="text-[13px] text-muted tabular-nums">连接时间 {formatTime(bot.connected_at)}</span>}
+    <SettingsSection
+      title="机器人对话"
+      description="在飞书里私聊机器人提问，按妙记内容回答。"
+      footer="私聊机器人发送「结束」或「新对话」结束当前对话，下一条提问开始新的对话。"
+    >
+      <InfoRow label="连接状态">
+        {bot.connected ? (
+          <StatusBadge tone="success" icon={<Check strokeWidth={2.5} />}>
+            已连接
+          </StatusBadge>
+        ) : (
+          <StatusBadge tone="warning" icon={<TriangleAlert />}>
+            未连接
+          </StatusBadge>
+        )}
+        {bot.connected && bot.connected_at && <span className="text-[13px] text-foreground/55 tabular-nums">连接时间 {formatTime(bot.connected_at)}</span>}
         {!bot.connected && bot.error && <span className="min-w-0 text-[13px] break-all text-err">{bot.error}</span>}
-      </div>
-      <ol className="list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-muted">
+      </InfoRow>
+      <ol className={cn(stepsClass, 'py-4 pr-5 pl-10')}>
         <li>
           在飞书开发者后台<ConsoleLink appId={appId}>打开应用</ConsoleLink>，进入「事件与回调」，订阅方式选择「使用长连接接收事件」并保存
         </li>
@@ -940,8 +948,7 @@ function BotGuide({ bot, appId }: { bot: Settings['bot']; appId: string }) {
         </li>
         <li>创建版本并发布</li>
       </ol>
-      <p className="text-[13px] leading-relaxed text-muted">私聊机器人发送「结束」或「新对话」结束当前对话，下一条提问开始新的对话。</p>
-    </div>
+    </SettingsSection>
   )
 }
 
@@ -955,24 +962,27 @@ function MenuGuide({ appId }: { appId: string }) {
   ]
 
   return (
-    <div className="space-y-5">
-      <ol className="list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-muted">
+    <SettingsSection
+      title="机器人菜单"
+      description="在机器人私聊里点击菜单打开纪要页，飞书内打开时自动登录。"
+      action={
+        appId && (
+          <LinkButton size="sm" href={`https://open.feishu.cn/app/${appId}`}>
+            <ExternalLink className="size-3.5" />
+            打开开发者后台
+          </LinkButton>
+        )
+      }
+    >
+      <ol className={cn(stepsClass, 'py-4 pr-5 pl-10')}>
         <li>在开发者后台「安全设置」的重定向 URL 中添加下方的重定向 URL</li>
         <li>在「机器人」页开启机器人自定义菜单，添加菜单项，响应动作选「跳转至指定链接」并填写菜单链接；桌面端填写桌面端链接时，页面在聊天侧边栏打开</li>
         <li>创建版本并发布，约 5 分钟后菜单出现在机器人私聊的输入框旁</li>
       </ol>
-      <dl className="space-y-3">
-        {links.map((link) => (
-          <CopyRow key={link.label} label={link.label} value={link.value} />
-        ))}
-      </dl>
-      {appId && (
-        <LinkButton href={`https://open.feishu.cn/app/${appId}`}>
-          <ExternalLink className="size-4" />
-          打开开发者后台
-        </LinkButton>
-      )}
-    </div>
+      {links.map((link) => (
+        <CopyRow key={link.label} label={link.label} value={link.value} />
+      ))}
+    </SettingsSection>
   )
 }
 
@@ -989,14 +999,11 @@ function CopyRow({ label, value }: { label: string; value: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
-      <dt className="w-24 shrink-0 text-[13px] text-muted">{label}</dt>
-      <dd className="flex min-w-0 flex-1 items-center gap-2">
-        <code className="min-w-0 flex-1 rounded-md border border-line bg-bg px-2.5 py-1.5 text-xs break-all select-all">{value}</code>
-        <Button size="sm" variant="ghost" onClick={copy} title="复制" aria-label={`复制${label}`}>
-          <Copy className="size-3.5" />
-        </Button>
-      </dd>
-    </div>
+    <InfoRow label={label}>
+      <code className="min-w-0 flex-1 text-[12.5px] break-all text-foreground/70 select-all">{value}</code>
+      <Button size="sm" variant="ghost" onClick={copy} title="复制" aria-label={`复制${label}`} className="px-2">
+        <Copy className="size-3.5" />
+      </Button>
+    </InfoRow>
   )
 }

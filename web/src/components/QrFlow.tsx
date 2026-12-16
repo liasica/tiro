@@ -2,11 +2,11 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Check, ExternalLink, RotateCw, TimerOff, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button, Spinner } from '@/components/prestigeui/settings-ui'
+import { cn } from '@/lib/utils'
 import type { Flow, FlowStatus } from '../lib/api'
 import { api } from '../lib/api'
 import { formatCountdown } from '../lib/format'
-import { cx } from '../lib/ui'
-import { Button, Spinner } from './ui'
 
 const QR_SIZE = 240
 
@@ -80,27 +80,27 @@ export function QrFlow({ begin, onSuccess, successText }: { begin: () => Promise
       <div className="relative" style={{ ['--scan-h' as string]: `${QR_SIZE}px` }}>
         {/* 取景框四角 */}
         <Corners active={status === 'pending'} ok={status === 'success'} />
-        <div className="relative m-4 overflow-hidden rounded-xl bg-[#eef0f6] p-4 shadow-[0_0_0_1px_var(--line-strong),0_0_60px_-10px_var(--glow)]">
-          <div style={{ width: QR_SIZE, height: QR_SIZE }} className={cx('transition-[filter,opacity] duration-300', (failed || status === 'success') && 'opacity-15 blur-[3px]')}>
+        <div className="relative m-4 overflow-hidden rounded-xl bg-white p-4 shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_18px_40px_-18px_rgba(0,0,0,0.25)]">
+          <div style={{ width: QR_SIZE, height: QR_SIZE }} className={cn('transition-[filter,opacity] duration-300', (failed || status === 'success') && 'opacity-15 blur-[3px]')}>
             {flow ? (
-              <QRCodeSVG value={flow.url} size={QR_SIZE} bgColor="#eef0f6" fgColor="#0d1017" level="M" marginSize={0} />
+              <QRCodeSVG value={flow.url} size={QR_SIZE} bgColor="#ffffff" fgColor="#16181d" level="M" marginSize={0} />
             ) : (
-              <div className="grid size-full place-items-center">{beginMut.isError ? <X className="size-6 text-[#c7443f]" /> : <Spinner className="size-6 text-[#5f667a]" />}</div>
+              <div className="grid size-full place-items-center">{beginMut.isError ? <X className="size-6 text-[#c23b33]" /> : <Spinner className="size-6 text-[#5f667a]" />}</div>
             )}
           </div>
           {status === 'pending' && (
-            <div className="scan-line pointer-events-none absolute inset-x-4 top-4 h-px bg-[#3f52d6] shadow-[0_0_12px_2px_rgb(63_82_214/0.45)]" />
+            <div className="scan-line pointer-events-none absolute inset-x-4 top-4 h-px bg-[#1b70f7] shadow-[0_0_12px_2px_rgb(27_112_247/0.4)]" />
           )}
           {status === 'success' && (
             <Overlay>
-              <span className="anim-rise grid size-14 place-items-center rounded-full bg-[#1d8660] text-white shadow-[0_0_0_8px_rgb(29_134_96/0.15)]">
+              <span className="anim-rise grid size-14 place-items-center rounded-full bg-[#2b7a4b] text-white shadow-[0_0_0_8px_rgb(43_122_75/0.15)]">
                 <Check className="size-7" strokeWidth={2.5} />
               </span>
             </Overlay>
           )}
           {failed && (
             <Overlay>
-              <Button variant="primary" onClick={regenerate} loading={beginMut.isPending} className="shadow-lg">
+              <Button variant="primary" onClick={regenerate} busy={beginMut.isPending} className="bg-[#16181d] text-white hover:bg-[#16181d]/90">
                 <RotateCw className="size-4" />
                 重新生成二维码
               </Button>
@@ -110,7 +110,7 @@ export function QrFlow({ begin, onSuccess, successText }: { begin: () => Promise
       </div>
 
       <div className="mt-3 flex h-6 items-center gap-2 text-sm" aria-live="polite">
-        {status === 'loading' && !beginMut.isError && <span className="text-muted">正在生成二维码</span>}
+        {status === 'loading' && !beginMut.isError && <span className="text-foreground/65">正在生成二维码</span>}
         {beginMut.isError && (
           <span className="flex items-center gap-2 text-err">
             {beginError}
@@ -122,8 +122,8 @@ export function QrFlow({ begin, onSuccess, successText }: { begin: () => Promise
         {status === 'pending' && (
           <>
             <span className="pulse-dot size-1.5 rounded-full bg-accent" />
-            <span className="text-text">等待扫码</span>
-            <span className="text-faint tabular-nums">{formatCountdown(remaining)} 后过期</span>
+            <span className="text-foreground">等待扫码</span>
+            <span className="text-foreground/50 tabular-nums">{formatCountdown(remaining)} 后过期</span>
           </>
         )}
         {status === 'success' && <span className="text-ok">{successText}</span>}
@@ -142,7 +142,7 @@ export function QrFlow({ begin, onSuccess, successText }: { begin: () => Promise
           href={flow.url}
           target="_blank"
           rel="noreferrer"
-          className="mt-2 inline-flex items-center gap-1 text-[13px] text-muted underline decoration-line-strong underline-offset-4 hover:text-accent hover:decoration-accent"
+          className="mt-2 inline-flex items-center gap-1 text-[13px] text-foreground/65 underline decoration-foreground/25 underline-offset-4 hover:text-accent hover:decoration-accent"
         >
           在浏览器中打开
           <ExternalLink className="size-3.5" />
@@ -157,14 +157,14 @@ function Overlay({ children }: { children: ReactNode }) {
 }
 
 function Corners({ active, ok }: { active: boolean; ok: boolean }) {
-  const tone = ok ? 'border-ok' : active ? 'border-accent' : 'border-line-strong'
-  const base = cx('absolute size-5 transition-colors duration-300', tone)
+  const tone = ok ? 'border-ok' : active ? 'border-foreground/60' : 'border-foreground/[0.14]'
+  const base = cn('absolute size-5 transition-colors duration-300', tone)
   return (
     <div className="pointer-events-none absolute inset-0" aria-hidden>
-      <span className={cx(base, 'top-0 left-0 rounded-tl-lg border-t-2 border-l-2')} />
-      <span className={cx(base, 'top-0 right-0 rounded-tr-lg border-t-2 border-r-2')} />
-      <span className={cx(base, 'bottom-0 left-0 rounded-bl-lg border-b-2 border-l-2')} />
-      <span className={cx(base, 'right-0 bottom-0 rounded-br-lg border-r-2 border-b-2')} />
+      <span className={cn(base, 'top-0 left-0 rounded-tl-lg border-t-2 border-l-2')} />
+      <span className={cn(base, 'top-0 right-0 rounded-tr-lg border-t-2 border-r-2')} />
+      <span className={cn(base, 'bottom-0 left-0 rounded-bl-lg border-b-2 border-l-2')} />
+      <span className={cn(base, 'right-0 bottom-0 rounded-br-lg border-r-2 border-b-2')} />
     </div>
   )
 }

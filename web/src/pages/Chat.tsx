@@ -1,15 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, CircleStop, PanelLeft, Square, SquarePen, Trash2, X } from 'lucide-react'
+import { ArrowUp, CircleStop, History, Square, SquarePen, Trash2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Select } from '../components/Select'
-import { Button, Drawer, ErrorLine, Modal, Spinner } from '../components/ui'
+import { panelSurface } from '@/components/prestigeui/dashboard-ui'
+import { Button, ring, Select, Spinner, thinScroll } from '@/components/prestigeui/settings-ui'
+import { cn } from '@/lib/utils'
+import { ConfirmModal, Drawer, ErrorLine } from '../components/ui'
 import type { ChatContext, ChatDetail, ChatEvent, ChatMessage, ChatModelOption, ChatStep, ChatSummary, ContextMinute } from '../lib/api'
 import { ApiError, api } from '../lib/api'
 import { emptyContext, stripRawCites } from '../lib/chat'
 import { formatTime } from '../lib/format'
 import { useToast } from '../lib/toast'
-import { cx } from '../lib/ui'
 import { ContextBar } from './ChatContextBar'
 import { AssistantMessage, LiveAnswer, UserBubble } from './ChatMessages'
 
@@ -320,33 +321,33 @@ export function Chat({ admin }: { admin: boolean }) {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-line pr-4 md:flex">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-(--dash-line-soft) p-3 lg:flex">
         <Button onClick={startNew} className="w-full">
           <SquarePen className="size-4" />
           新对话
         </Button>
-        <div className="-mr-2 mt-3 min-h-0 flex-1 overflow-y-auto pr-2">{list}</div>
+        <div className={cn('-mr-2 mt-3 min-h-0 flex-1 overflow-y-auto pr-2', thinScroll)}>{list}</div>
       </aside>
 
-      <section className="flex min-w-0 flex-1 flex-col md:pl-6">
-        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line">
-          <Button size="sm" variant="ghost" className="-ml-1.5 md:hidden" onClick={() => setListOpen(true)} aria-label="历史对话" title="历史对话">
-            <PanelLeft className="size-4" />
+      <section className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-14 shrink-0 items-center gap-1 border-b border-(--dash-line-soft) px-4 sm:px-6">
+          <Button size="sm" variant="ghost" className="-ml-2 px-2 lg:hidden" onClick={() => setListOpen(true)} aria-label="历史对话" title="历史对话">
+            <History className="size-4" />
           </Button>
-          <h2 className={cx('min-w-0 flex-1 truncate text-sm font-medium', title ? 'text-text' : 'text-muted')}>{title || '未命名对话'}</h2>
+          <h2 className={cn('min-w-0 flex-1 truncate text-sm font-medium', title ? 'text-foreground' : 'text-foreground/65')}>{title || '未命名对话'}</h2>
           {canEnd && (
             <Button size="sm" variant="ghost" onClick={() => setEnding(true)} disabled={running !== undefined} title="结束对话" aria-label="结束对话">
               <CircleStop className="size-3.5" />
               <span className="hidden sm:inline">结束对话</span>
             </Button>
           )}
-          <Button size="sm" variant="ghost" className="-mr-1.5 md:hidden" onClick={startNew} aria-label="新对话" title="新对话">
+          <Button size="sm" variant="ghost" className="-mr-2 px-2 lg:hidden" onClick={startNew} aria-label="新对话" title="新对话">
             <SquarePen className="size-4" />
           </Button>
         </div>
 
-        <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl py-5">
+        <div ref={scroller} onScroll={onScroll} className={cn('min-h-0 flex-1 overflow-y-auto px-4 sm:px-6', thinScroll)}>
+          <div className="mx-auto w-full max-w-3xl py-6">
             {id !== null && detail.isPending && viewTurns.length === 0 && (
               <div className="grid h-40 place-items-center">
                 <Spinner />
@@ -377,10 +378,10 @@ export function Chat({ admin }: { admin: boolean }) {
           </div>
         </div>
 
-        <div className="mx-auto w-full max-w-3xl pt-2">
+        <div className="px-4 pt-2 pb-4 sm:px-6"><div className="mx-auto w-full max-w-3xl">
           {ended ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface/70 px-4 py-2.5">
-              <span className="text-sm text-muted">对话已结束</span>
+            <div className={cn('flex items-center justify-between gap-3 px-4 py-2.5', panelSurface)}>
+              <span className="text-sm text-foreground/65">对话已结束</span>
               <Button size="sm" variant="primary" onClick={startNew}>
                 <SquarePen className="size-3.5" />
                 新对话
@@ -409,65 +410,34 @@ export function Chat({ admin }: { admin: boolean }) {
               />
             </>
           )}
-        </div>
+        </div></div>
       </section>
 
       {listOpen && (
-        <Drawer label="历史对话" onClose={() => setListOpen(false)}>
-          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-            <h2 className="text-[15px] font-semibold">历史对话</h2>
-            <div className="flex items-center gap-1">
-              <Button size="sm" onClick={startNew}>
-                <SquarePen className="size-3.5" />
-                新对话
-              </Button>
-              <button type="button" onClick={() => setListOpen(false)} className="rounded-md p-1.5 text-faint hover:bg-raised hover:text-text" aria-label="关闭">
-                <X className="size-4" />
-              </button>
-            </div>
-          </div>
-          <div className="flex-1 overflow-y-auto p-3">{list}</div>
+        <Drawer
+          title="历史对话"
+          onClose={() => setListOpen(false)}
+          actions={
+            <Button size="sm" onClick={startNew}>
+              <SquarePen className="size-3.5" />
+              新对话
+            </Button>
+          }
+        >
+          <div className="p-3">{list}</div>
         </Drawer>
       )}
 
       {ending && id !== null && (
-        <Modal
-          title="结束对话"
-          onClose={() => setEnding(false)}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setEnding(false)}>
-                取消
-              </Button>
-              <Button variant="primary" loading={end.isPending} onClick={() => end.mutate(id)}>
-                结束对话
-              </Button>
-            </>
-          }
-        >
-          <p className="text-sm text-muted">结束后不能继续提问，新的提问会开始新的对话。</p>
-        </Modal>
+        <ConfirmModal title="结束对话" confirmText="结束对话" busy={end.isPending} onConfirm={() => end.mutate(id)} onClose={() => setEnding(false)}>
+          结束后不能继续提问，新的提问会开始新的对话。
+        </ConfirmModal>
       )}
 
       {removing && (
-        <Modal
-          title="删除对话"
-          onClose={() => setRemoving(null)}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setRemoving(null)}>
-                取消
-              </Button>
-              <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate(removing)}>
-                删除
-              </Button>
-            </>
-          }
-        >
-          <p className="text-sm text-muted">
-            删除「<span className="text-text">{removing.title || '未命名对话'}</span>」及其全部消息，删除后无法恢复。
-          </p>
-        </Modal>
+        <ConfirmModal title="删除对话" confirmText="删除" danger busy={remove.isPending} onConfirm={() => remove.mutate(removing)} onClose={() => setRemoving(null)}>
+          删除「<span className="text-foreground">{removing.title || '未命名对话'}</span>」及其全部消息，删除后无法恢复。
+        </ConfirmModal>
       )}
     </div>
   )
@@ -492,7 +462,7 @@ function ChatList({
 }) {
   if (loading) return <Spinner className="mx-auto mt-8" />
   if (error) return <ErrorLine error={error} onRetry={onRetry} />
-  if (!items || items.length === 0) return <p className="py-8 text-center text-[13px] text-faint">暂无对话</p>
+  if (!items || items.length === 0) return <p className="py-8 text-center text-[13px] text-foreground/50">暂无对话</p>
   return (
     <ul className="space-y-0.5">
       {items.map((c) => (
@@ -500,24 +470,25 @@ function ChatList({
           <Link
             to={`/chat/${c.id}`}
             onClick={onPick}
-            className={cx(
-              'block rounded-lg py-2 pr-9 pl-3 transition-colors',
-              c.id === currentId ? 'bg-raised shadow-[inset_0_0_0_1px_var(--line-strong)]' : 'hover:bg-raised/60',
+            className={cn(
+              'block rounded-[10px] py-2 pr-9 pl-3 transition-colors duration-150',
+              c.id === currentId ? 'bg-foreground/[0.07] dark:bg-foreground/[0.1]' : 'hover:bg-foreground/[0.04]',
+              ring,
             )}
           >
             <div className="flex min-w-0 items-center gap-1.5">
-              <span className={cx('min-w-0 truncate text-sm', c.title ? 'text-text' : 'text-muted')}>{c.title || '未命名对话'}</span>
-              {c.ended && <span className="shrink-0 text-[11px] text-faint">已结束</span>}
+              <span className={cn('min-w-0 truncate text-[13.5px]', c.title ? 'font-medium text-foreground' : 'text-foreground/65')}>{c.title || '未命名对话'}</span>
+              {c.ended && <span className="shrink-0 text-[11px] text-foreground/50">已结束</span>}
             </div>
-            <div className="mt-0.5 flex items-center gap-2 text-xs text-faint tabular-nums">
+            <div className="mt-0.5 flex items-center gap-2 text-xs text-foreground/50 tabular-nums">
               <span>{formatTime(c.updated_at)}</span>
-              {c.source === 'bot' && <span className="rounded border border-line-strong px-1 text-[11px] leading-4">机器人</span>}
+              {c.source === 'bot' && <span className="rounded-[5px] bg-foreground/[0.07] px-1 text-[11px] leading-4">机器人</span>}
             </div>
           </Link>
           <button
             type="button"
             onClick={() => onRemove(c)}
-            className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-err/10 hover:text-err focus-visible:opacity-100 pointer-coarse:opacity-100"
+            className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-foreground/50 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-err/10 hover:text-err focus-visible:opacity-100 pointer-coarse:opacity-100"
             aria-label={`删除 ${c.title || '未命名对话'}`}
             title="删除"
           >
@@ -538,7 +509,7 @@ function Examples({ onPick, disabled }: { onPick: (q: string) => void; disabled:
           type="button"
           disabled={disabled}
           onClick={() => onPick(q)}
-          className="w-full max-w-sm rounded-xl border border-line bg-surface/70 px-4 py-2.5 text-left text-sm text-muted transition-colors hover:border-accent/40 hover:bg-raised hover:text-text disabled:opacity-50"
+          className={cn('w-full max-w-sm cursor-pointer px-4 py-3 text-left text-[14px] text-foreground/65 transition-colors hover:border-foreground/25 hover:text-foreground disabled:cursor-default disabled:opacity-50', panelSurface)}
         >
           {q}
         </button>
@@ -589,7 +560,7 @@ function Composer({
   const canSend = !running && !disabled && value.trim() !== ''
 
   return (
-    <div className="rounded-xl border border-line-strong bg-surface transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-soft)]">
+    <div className={cn(panelSurface, 'rounded-[18px] transition-[border-color,box-shadow] duration-150 focus-within:border-foreground/30 focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--foreground)_8%,transparent)]')}>
       <textarea
         ref={area}
         rows={1}
@@ -597,13 +568,20 @@ function Composer({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         placeholder="输入问题，Enter 发送，Shift + Enter 换行"
-        className="block max-h-[220px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm leading-relaxed text-text outline-none placeholder:text-faint"
+        className="block max-h-[220px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[14px] leading-relaxed text-foreground outline-none placeholder:text-foreground/40"
         aria-label="问题"
       />
       <div className="flex items-center justify-end gap-2 px-2.5 pt-1 pb-2.5">
         {options.length > 0 && (
           <div className="max-w-[55%] min-w-0">
-            <Select size="sm" align="end" value={modelId} options={options.map((m) => ({ value: m.id, label: m.name }))} onChange={onModel} aria-label="模型" title="模型" />
+            <Select
+              label="模型"
+              align="end"
+              value={modelId}
+              options={options.map((m) => ({ value: m.id, label: m.name }))}
+              onChange={onModel}
+              className="h-8 border-transparent bg-transparent px-2.5 text-[13px] text-foreground/65 hover:border-transparent hover:bg-foreground/[0.05] dark:bg-transparent"
+            />
           </div>
         )}
         {running ? (
@@ -618,7 +596,7 @@ function Composer({
             disabled={!canSend}
             aria-label="发送"
             title="发送"
-            className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent text-on-accent transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-40"
+            className={cn('grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-foreground text-background transition-[background-color,opacity,scale] duration-150 hover:bg-foreground/85 active:scale-95 disabled:cursor-default disabled:opacity-30', ring)}
           >
             <ArrowUp className="size-4" />
           </button>

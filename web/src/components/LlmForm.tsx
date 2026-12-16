@@ -1,10 +1,11 @@
 import { useMutation } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck, Plug } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { Button } from '@/components/prestigeui/settings-ui'
 import type { LlmTestResult, Settings } from '../lib/api'
 import { api } from '../lib/api'
 import { atLeast } from '../lib/ui'
-import { Button, Field, Input } from './ui'
+import { Field, Input } from './ui'
 
 // 初始化向导第 3 步的模型接口表单：保存后新增一个模型接口并设为纪要模型
 export function LlmForm({ submitText = '保存', onSaved }: { submitText?: string; onSaved: (s: Settings) => void }) {
@@ -60,10 +61,10 @@ export function LlmForm({ submitText = '保存', onSaved }: { submitText?: strin
       {save.isError && <p className="text-[13px] text-err">{save.error.message}</p>}
 
       <div className="flex flex-wrap gap-2 pt-1">
-        <Button variant="primary" type="submit" loading={save.isPending} disabled={!canSubmit}>
+        <Button variant="primary" type="submit" busy={save.isPending} disabled={!canSubmit}>
           {submitText}
         </Button>
-        <Button onClick={() => test.mutate()} loading={test.isPending} disabled={!canSubmit}>
+        <Button onClick={() => test.mutate()} busy={test.isPending} disabled={!canSubmit}>
           <Plug className="size-4" />
           测试连接
         </Button>
@@ -75,14 +76,14 @@ export function LlmForm({ submitText = '保存', onSaved }: { submitText?: strin
 // 测试连接的结果
 export function LlmTestResultBox({ result }: { result: LlmTestResult }) {
   return (
-    <div className="anim-fade rounded-lg border border-line bg-surface px-3.5 py-2.5 text-[13px]">
+    <div className="anim-fade rounded-[10px] bg-foreground/[0.04] px-3.5 py-2.5 text-[13px]">
       {result.ok ? (
         <div className="space-y-1">
           <div className="flex items-center gap-1.5 text-ok">
             <CircleCheck className="size-4" />
             连接正常，耗时 {result.latency_ms} ms
           </div>
-          {result.reply && <p className="line-clamp-3 text-muted">{result.reply}</p>}
+          {result.reply && <p className="line-clamp-3 text-foreground/65">{result.reply}</p>}
         </div>
       ) : (
         <div className="flex items-start gap-1.5 text-err">
